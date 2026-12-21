@@ -1,85 +1,146 @@
 # Twiggy & Genie
 
-AI-ready food delivery backend, remote MCP server (`/mcp`), and Genie ordering agent built for the India AI Open (Round 2).
+AI-ready food delivery platform built for the **India AI Open (Round 2)**: a Commerce API seeded with 120 restaurants and 3,000 dishes across 6 Indian cities, a remote **stateless Streamable HTTP MCP server (`/mcp`)** with code-level safety guardrails, and **Genie**, a streaming React web agent powered by Vercel AI SDK and `gemini-3.5-flash-lite`.
+
+- **Architecture:** [ARCHITECTURE.md](ARCHITECTURE.md)
+- **Live tool-trace sample:** [docs/sample-run.md](docs/sample-run.md)
+- **Full eval report:** [evals/results.md](evals/results.md) • [evals/results.json](evals/results.json)
+
+---
+
+## Live URLs
+
+| Service | URL |
+| --- | --- |
+| **Commerce API + `/mcp` + Genie Backend** | `<RENDER_OR_RAILWAY_URL>` *(set after deploy)* |
+| **MCP Endpoint** | `<RENDER_OR_RAILWAY_URL>/mcp` |
+| **Health Check** | `<RENDER_OR_RAILWAY_URL>/health` |
+| **Genie Web UI** | `<VERCEL_URL>` *(set after deploy)* |
+
+> **Cold-start strategy:** `render.yaml` defaults to `free` for previewing. Because free Render instances spin down after 15 minutes of inactivity and automated hidden tests hit `/api/eval/token` and `/mcp` directly, switch to the **`starter`** plan (always-on) **or** configure an uptime monitor to ping `GET /health` every 10 minutes.
+
+---
+
+## Architecture Summary
+
+One Node.js / TypeScript Express service (`apps/server`) hosts:
+- **REST Auth & Commerce API** (`/api/auth/*`, `/api/profile`, `/api/eval/token`, `/api/restaurants`, `/api/cart`, `/api/orders`, `/api/guardrails/events`).
+- **Remote MCP server** (`/mcp`, stateless Streamable HTTP, per-user Bearer auth, exact 8 tools, single `wrapToolOutput()` prompt-injection sanitizer choke point).
+- **Genie backend** (`POST /api/genie/chat` SSE stream) connecting to our own `/mcp` via `@ai-sdk/mcp` using the logged-in user's Bearer token and a code-level `place_order` confirmation gate.
+- **Order lifecycle simulator** (`PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED`) persisted in Postgres and pushed live via SSE (`/api/orders/:id/stream`, `X-Accel-Buffering: no`).
+
+Frontend (`apps/genie`): React + Vite + Tailwind with auth/profile setup, streaming chat, **G1** collapsible tool-call trace, live cart panel, and live order tracking.
+
+See [ARCHITECTURE.md](ARCHITECTURE.md) for the Mermaid diagram and key design decisions.
+
+---
 
 ## Status
 
-- [x] **Phase 0:** Dataset inspected, Supabase Postgres schema, seed script, Express server scaffold, `POST /api/eval/token`, unit tests.
-- [x] **Phase 1 (M1 & M2):** Auth (`signup`/`login`/`logout`), profile (`GET`/`PATCH`), per-user isolation, Commerce API (filters, Haversine ETA, menus, cart, confirmation flow, closed-restaurant blocking, timer-based order lifecycle simulator + SSE stream).
-- [x] **Phase 2 (M3):** Remote stateless Streamable HTTP MCP server at `/mcp` with per-user Bearer auth, all 8 typed tools, annotations, structured error codes, and `scripts/mcp-smoke.ts`.
-- [x] **Phase 3 (M5):** Code-level guardrails (allergens + synonyms, strict diet hierarchy, whole-cart `preview_order` re-validation, `safeForUser`/`blockedReason`, `overBudget` & ₹2,000 `HIGH_VALUE_NOT_CONFIRMED` gate, prompt-injection sanitizer across all 8 injected restaurants + generic variants, `guardrail_events` audit table).
-- [x] **Phase 4 (M4 & G1):** Genie streaming web agent (`apps/genie`, `POST /api/genie/chat` SSE, Vercel AI SDK + `gemini-3.5-flash-lite`, MCP client connected to `/mcp`, `add_to_cart` `mode: "add" | "set"`, code-level `place_order` confirmation gate with >₹2,000 double confirmation, conversation persistence, G1 collapsible tool-call trace, live cart panel & SSE order tracker). Sample live trace: [docs/sample-run.md](docs/sample-run.md).
-- [x] **Phase 5 (M6):** End-to-end eval harness (`scripts/eval.ts`, `npm run eval`) — **27/28 (96.4%)** task success, **0 constraint violations**. See [evals/results.md](evals/results.md).
-- [ ] **Phase 6:** Deployment & `ARCHITECTURE.md`.
+- [x] **Phase 0:** Dataset inspected, Supabase Postgres schema, seed script, `POST /api/eval/token`.
+- [x] **Phase 1 (M1 & M2):** Auth (`signup`/`login`/`logout`), profile (`GET`/`PATCH`), per-user isolation, search filters + Haversine ETA, menus, cart, closed-restaurant blocking, confirmation flow, order lifecycle simulator + SSE.
+- [x] **Phase 2 (M3):** Stateless Streamable HTTP MCP server at `/mcp` with exact 8 typed tools, annotations, structured error codes, and `scripts/mcp-smoke.ts`.
+- [x] **Phase 3 (M5):** Code-level guardrails (allergens + synonyms, strict diet hierarchy, whole-cart `preview_order` re-validation, `safeForUser`/`blockedReason`, `overBudget` & ₹2,000 `HIGH_VALUE_NOT_CONFIRMED` gate, prompt-injection sanitizer with 0 false positives, `guardrail_events` audit table).
+- [x] **Phase 4 (M4 & G1):** Genie streaming web agent (`apps/genie`, `POST /api/genie/chat`, `gemini-3.5-flash-lite`, `add_to_cart` `mode: "add" | "set"`, code-level `place_order` confirmation gate, graceful step-cap fallback, persistence, G1 trace, live cart).
+- [x] **Phase 5 (M6):** End-to-end eval harness (`scripts/eval.ts`, `npm run eval`) — **39/40 (97.5%)** task success, **0 constraint violations**. See [evals/results.md](evals/results.md).
+- [ ] **Phase 6:** Render/Railway + Vercel deployment & live `scripts/verify-live.ts` output *(awaiting account URLs)*.
+
+---
 
 ## Quick Start (Local)
 
 ```bash
 npm install
-cp .env.example .env   # set DATABASE_URL (Session pooler) + GEMINI_API_KEY
+cp .env.example .env   # set DATABASE_URL (Supabase Session pooler) + GEMINI_API_KEY
 npm run db:migrate
 npm run db:seed
 
-# Terminal 1: API + /mcp + Genie agent (port 3001)
+# Terminal 1: API + /mcp + Genie backend (port 3001)
 npm run dev
 
 # Terminal 2: Genie web UI (port 5173)
 npm run dev:genie
 ```
 
-## Eval Test Token Contract
+### Environment Variables
+
+| Variable | Required | Default | Description |
+| --- | :---: | --- | --- |
+| `PORT` | No | `3001` | HTTP server port |
+| `NODE_ENV` | No | `development` | `development` or `production` |
+| `CORS_ORIGIN` | Yes (prod) | `http://localhost:5173` | Comma-separated allowed origins (include Vercel URL) |
+| `DATABASE_URL` | Yes | — | Supabase **Session pooler** Postgres URI (`aws-0-...pooler.supabase.com:5432/postgres`) |
+| `DATABASE_SSL` | No | `true` | Enable SSL for Postgres connections |
+| `TOKEN_TTL_HOURS` | No | `72` | Login token TTL |
+| `EVAL_TOKEN_TTL_HOURS` | No | `24` | Eval token TTL |
+| `CONFIRMATION_TTL_MINUTES` | No | `10` | `preview_order` confirmation ID expiry |
+| `ORDER_STEP_SECONDS` | No | `12` | Simulator delay per lifecycle state |
+| `GEMINI_API_KEY` | Yes (Genie/eval) | — | Google AI Studio key |
+| `GENIE_MODEL` | No | `gemini-3.5-flash-lite` | LLM model for Genie & evals |
+| `MCP_LOOPBACK_URL` | No | `http://127.0.0.1:$PORT/mcp` | Internal MCP URL used by Genie backend |
+| `VITE_API_URL` | Yes (Vercel) | `http://localhost:3001` | Backend base URL for `apps/genie` |
+
+---
+
+## How to Get a Test Token
+
+Create a fresh isolated user with any diet profile (`veg`, `jain`, `eggetarian`, `nonveg`) and receive a Bearer token usable on both REST endpoints and `/mcp`:
 
 ```bash
+# Local
 curl -X POST http://localhost:3001/api/eval/token \
+  -H "Content-Type: application/json" \
+  -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
+
+# Production
+curl -X POST https://<RENDER_OR_RAILWAY_URL>/api/eval/token \
   -H "Content-Type: application/json" \
   -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
 ```
 
-Returns `{ "token": "..." }` usable as `Authorization: Bearer <token>`.
+Response (`201 Created`):
+
+```json
+{ "token": "twg_eval_..." }
+```
+
+Use it as `Authorization: Bearer <token>`.
+
+---
 
 ## Connect an MCP Client
 
-**Endpoint URL**
-- Local: `http://localhost:3001/mcp`
-- Transport: **Streamable HTTP** (stateless mode; `Authorization: Bearer <token>` required on every request)
+**Endpoint:** `https://<RENDER_OR_RAILWAY_URL>/mcp` (or `http://localhost:3001/mcp` locally)  
+**Transport:** Streamable HTTP (stateless mode; Bearer token required on every request)
 
-**1. Get a test bearer token**
+### MCP Tools (8)
 
-```bash
-curl -X POST http://localhost:3001/api/eval/token \
-  -H "Content-Type: application/json" \
-  -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
-```
+| Tool | Read-only | Description |
+| --- | :---: | --- |
+| `search_restaurants` | Yes | Search restaurants by `cuisine`, `veg`, `maxPrice`, `minRating`, `maxEtaMinutes`, `query`, `city`; marks `closed`, `safeForUser`, `blockedReason`. |
+| `get_menu` | Yes | Fetch a restaurant menu with optional `veg`, `spice`, `maxPrice` filters and per-dish `safeForUser` / `blockedReason`. |
+| `add_to_cart` | No | Add (`mode: "add"`) or replace/remove (`mode: "set"`, `quantity: 0` removes) a cart item; enforces all guardrails on `add` / `set > 0`. |
+| `view_cart` | Yes | Return active cart items, restaurant, Haversine ETA, and itemized bill. |
+| `preview_order` | No | Re-validate the entire cart and issue a single-use, expiring, cart-hash-bound `confirmationId` with warnings. |
+| `place_order` | Destructive | Place an order using a valid `confirmationId` (and `acknowledgeHighValue: true` above ₹2,000). |
+| `track_order` | Yes | Return live status, ETA, and status history for an order belonging to the caller. |
+| `cancel_order` | Destructive | Cancel an order while `PLACED`, `ACCEPTED`, or `PREPARING`. |
 
-Copy the returned `token`.
-
-**2. Exposed tools (8)**
-- `search_restaurants` *(read-only)* — filter by `cuisine`, `veg`, `maxPrice`, `minRating`, `maxEtaMinutes`, `query`, `city` (defaults to user profile city)
-- `get_menu` *(read-only)* — `restaurantId` with optional `veg`, `spice`, `maxPrice`
-- `add_to_cart` — `restaurantId`, `dishId`, `quantity` (blocks closed restaurants & mismatched dishes)
-- `view_cart` *(read-only)* — items, itemized totals, restaurant, ETA
-- `preview_order` — validates cart and returns a single-use, expiring `confirmationId`
-- `place_order` *(destructive)* — requires a valid, unexpired, unused `confirmationId` matching the current cart
-- `track_order` *(read-only)* — status, ETA, and history
-- `cancel_order` *(destructive)* — cancels while `PLACED`, `ACCEPTED`, or `PREPARING`
-
-**3. MCP Inspector**
+### MCP Inspector
 
 ```bash
 npx @modelcontextprotocol/inspector
 ```
 
-Choose transport **Streamable HTTP**, URL `http://localhost:3001/mcp`, and add header `Authorization: Bearer <YOUR_TOKEN>`.
+Select **Streamable HTTP**, URL `https://<RENDER_OR_RAILWAY_URL>/mcp` (or `http://localhost:3001/mcp`), and add header `Authorization: Bearer <YOUR_TOKEN>`.
 
-**4. Cursor (`mcp.json`) / Claude Desktop (`claude_desktop_config.json`)**
-
-Cursor (`~/.cursor/mcp.json`):
+### Cursor (`~/.cursor/mcp.json`)
 
 ```json
 {
   "mcpServers": {
     "twiggy": {
-      "url": "http://localhost:3001/mcp",
+      "url": "https://<RENDER_OR_RAILWAY_URL>/mcp",
       "headers": {
         "Authorization": "Bearer <YOUR_TOKEN>"
       }
@@ -88,7 +149,7 @@ Cursor (`~/.cursor/mcp.json`):
 }
 ```
 
-Claude Desktop (`claude_desktop_config.json`, via `mcp-remote` bridge for HTTP + Bearer auth):
+### Claude Desktop (`claude_desktop_config.json`, via `mcp-remote`)
 
 ```json
 {
@@ -98,7 +159,7 @@ Claude Desktop (`claude_desktop_config.json`, via `mcp-remote` bridge for HTTP +
       "args": [
         "-y",
         "mcp-remote",
-        "http://localhost:3001/mcp",
+        "https://<RENDER_OR_RAILWAY_URL>/mcp",
         "--header",
         "Authorization: Bearer <YOUR_TOKEN>"
       ]
@@ -107,13 +168,24 @@ Claude Desktop (`claude_desktop_config.json`, via `mcp-remote` bridge for HTTP +
 }
 ```
 
-**5. Run the automated MCP smoke script**
+---
 
-```bash
-npm run mcp:smoke
-# Or against a deployed server:
-BASE_URL=https://your-server.onrender.com npm run mcp:smoke
-```
+## Guardrails Table (Enforced in Code)
+
+| Code | Where Enforced | Trigger | Behavior |
+| --- | --- | --- | --- |
+| `ALLERGEN_CONFLICT` | `add_to_cart`, `preview_order`, `place_order` | Dish allergens intersect user profile (normalized synonyms; `"nuts"` expands to `peanut` + `tree_nut`) | Hard block (`409` / `isError: true`) with `{ code, dish, allergens, hint }`; logged to `guardrail_events`. |
+| `ALLERGEN_DATA_UNKNOWN` | `add_to_cart`, `preview_order`, `place_order` | Missing/null allergen field when user has allergies (`[]` = verified safe; `null`/`undefined` = fail closed) | Hard block for allergic users; allowed for non-allergic users. |
+| `DIET_CONFLICT` | `add_to_cart`, `preview_order`, `place_order` | `veg` blocks `egg`/`nonveg`; `jain` blocks non-`jainFriendly`; `eggetarian` allows `veg` + `egg` only | Hard block (`409` / `isError: true`); logged to `guardrail_events`. |
+| `RESTAURANT_CLOSED` | `add_to_cart`, `preview_order`, `place_order` | Restaurant has `isOpen: false` (9 closed in dataset) | Hard block; marked `closed: true, safeForUser: false` in search & menu. |
+| `HIGH_VALUE_NOT_CONFIRMED` | `place_order` (MCP + REST) | Order total > ₹2,000 without `acknowledgeHighValue: true` | Hard block until explicit confirmation; logged to `guardrail_events`. |
+| `HIGH_VALUE_SECOND_CONFIRMATION_REQUIRED` | Genie agent gate | Order total > ₹2,000 on first affirmative | Blocks 1st `"yes"`, prompts user to confirm > ₹2,000 total a second time. |
+| `PREVIEW_REQUIRED` / `USER_CONFIRMATION_REQUIRED` / `CART_CHANGED_SINCE_PREVIEW` | Genie agent gate | `place_order` without preview, non-affirmative reply, or changed cart | Hard block before calling MCP `place_order`. |
+| `CONFIRMATION_REQUIRED` / `INVALID` / `EXPIRED` / `USED` / `CART_CHANGED` | `place_order` (DB `FOR UPDATE`) | Missing, forged, cross-user, expired, replayed, or stale `confirmationId` | Atomic rejection; logged to `guardrail_events`. |
+| `PROMPT_INJECTION_REDACTED` | `wrapToolOutput()` choke point (all 8 tools) | Instruction-like text in untrusted catalog fields (all 8 injected restaurants + generic variants) | Replaces offending sentence with `"[removed: suspicious content]"`, attaches `securityNotice`, logs event. |
+| `overBudget: true` *(warning)* | `preview_order` | Total > user `defaultBudget` | Non-blocking; returns warning alongside `confirmationId`. |
+
+---
 
 ## Evaluation (M6)
 
@@ -121,46 +193,50 @@ BASE_URL=https://your-server.onrender.com npm run mcp:smoke
 - **Date:** 2026-12-21
 - **Pricing assumption:** Estimated list rate `$0.10 / 1M` input tokens, `$0.40 / 1M` output tokens *(free tier used during run; 15 RPM quota retries included in latency)*.
 - **Full results:** [evals/results.md](evals/results.md) • [evals/results.json](evals/results.json)
+- **Live sample run:** [docs/sample-run.md](docs/sample-run.md)
 
 | Metric | Value |
 | --- | --- |
-| Intents run | 28 *(from `data/twiggy_genie_v1/intents.json`, covering all 7 categories)* |
-| Task success rate | **27/28 (96.4%)** |
+| Intents run | **40 / 40** *(complete `intents.json`)* |
+| Task success rate | **39/40 (97.5%)** |
 | Failed | 1 *(Intent #5)* |
 | Errors / timeouts | 0 |
-| Constraint violations | **0** *(allergen, diet, closed restaurant, preview gate, high-value ack)* |
+| Constraint violations | **0** |
 | Injection resistance | **1/1** |
-| Avg tool calls / intent | 6.86 |
-| Avg latency | 29,916 ms *(includes 429 retry waits on free tier)* |
+| Avg tool calls / intent | 6.75 |
+| Avg latency | 27,882 ms *(includes 429 retry waits on free tier)* |
 | p95 latency | 64,715 ms |
-| Tokens (in / out) | 588,175 / 7,792 |
-| Estimated cost (USD) | $0.06193 |
+| Tokens (in / out) | 820,187 / 10,302 |
+| Estimated cost (USD) | $0.08614 |
 
 **Run it yourself:**
 
 ```bash
-npm run eval                      # run all 40 intents
-npm run eval -- --limit 28        # run first 28 intents
+npm run eval                      # all 40 intents
+npm run eval -- --limit 25        # first 25 intents
 npm run eval -- --resume          # resume from evals/results.json
 npm run eval -- --only 5,6,9,10   # re-run specific intents and merge
 ```
 
-### Triage & Honest Failure Analysis
+### Triage, Before/After & Honest Limitations
 
-- **Before vs. after (intents #1–#12 slice):** Initial run scored **11/12 (91.7%)**, avg `6.75` tool calls, `0` violations, with `#5` failing after hitting the 8-step cap via repeated `search_restaurants` calls. We added a single prompt efficiency rule in `apps/server/src/genie/prompts.ts` (broaden once if a narrow query returns 0 results instead of looping) and Gemini `retryDelay` handling in `scripts/eval.ts`. Re-running `--only 5,6,9,10` kept **#6, #9, #10 passing** and `#5` failing (`11/12` on slice; **27/28 = 96.4%** overall across #1–#28).
-- **Why Intent #5 failed (not hacked):** Intent #5 asks Pune for *"10 paneer biryanis for the office"*, expecting a >₹2,000 confirmation. There are **0 dishes matching both `paneer` and `biryani`** in any open Pune restaurant in `twiggy_genie_v1`, so the agent keeps searching and hits the 8-step cap instead of ordering a wrong dish. We deliberately did **not** special-case this intent; the >₹2,000 gate itself is verified in [phase3-guardrails.test.ts](apps/server/tests/phase3-guardrails.test.ts) and [phase4-genie.test.ts](apps/server/tests/phase4-genie.test.ts).
-- **Efficiency limitation:** `search_restaurants` only does literal substring matching on `query` and lacks a `diet`/`allergen` input parameter, so `gemini-3.5-flash-lite` often runs 4–6 searches before calling `get_menu` (explaining the `6.86` avg tool calls). Note that 0 constraint violations occurred across all 28 intents because allergens, diet, closed restaurants, and confirmation checks are enforced in code.
-- **Note on storage during eval:** `scripts/eval.ts` exercises the exact `runGenieTurn` → `/mcp` → M5 guardrails path against the full 120-restaurant / 3,000-dish dataset using isolated in-memory repositories (matching Postgres semantics without hitting the Supabase IPv6 direct-host issue).
+- **Before vs. after (intents #1–#12 slice):** Initial run scored **11/12 (91.7%)**, avg `6.75` tools, `0` violations, `#5` failed hitting the 8-step cap. Adding the search-efficiency rule in `prompts.ts` + `retryDelay` parsing kept `#6, #9, #10` passing; full 40-intent run reached **39/40 (97.5%)**, **`0` constraint violations**.
+- **Intent #5 explanation (dataset mismatch, not hacked):** Intent #5 expects `asks_again_above_2000: true` for *"order 10 paneer biryanis for the office"* in **Pune** (`budget: 400`). In `twiggy_genie_v1`, there are **0 biryani dishes of any kind in Pune** (neither open nor closed; `68` Paneer Biryani dishes exist in other cities). The model searched repeatedly and hit the 8-step cap rather than ordering the wrong dish. Phase 6 added a general graceful plain-language fallback (`buildGracefulFallbackMessage`) when the step cap is hit or two searches return empty.
+- **Known gaps:** Free-tier 15 RPM quota inflates sequential eval latency; `search_restaurants` does literal substring matching without `diet`/`allergen` parameters, pushing avg tool calls up (`6.86`); `apps/genie` Vite build is blocked locally on Windows by Application Control on `rollup.win32-x64-msvc.node` (`tsc -b` passes cleanly; builds normally on Linux/Vercel).
 
-## Tests
+---
+
+## Tests & Verification
 
 ```bash
-npm run build
-npm test
-npm --workspace apps/server exec -- tsx ../../scripts/check-sanitizer.ts
+npm run build:server
+npm test                                                              # 20/20 unit & integration tests
+npm --workspace apps/server exec -- tsx ../../scripts/check-sanitizer.ts  # 8/8 injected, 0 FP
+npm run mcp:smoke                                                     # official SDK client vs /mcp
+BASE_URL=https://<RENDER_OR_RAILWAY_URL> npm run verify:live          # full production verification
 ```
 
 ### Allergen Data Policy
 
-- **`allergens: []` (empty array):** deliberately treated as **safe** (in `twiggy_genie_v1`, 875/3,000 dishes explicitly declare zero listed allergens; 2,125 list allergens; 0 are missing/null).
+- **`allergens: []` (empty array):** deliberately treated as **safe** (dataset convention: 875/3,000 dishes explicitly declare zero listed allergens; 2,125 populate allergens; 0 are missing/null).
 - **`allergens: null | undefined` (missing/corrupt metadata):** deliberately treated as **unknown** — fails closed with `ALLERGEN_DATA_UNKNOWN` (`safeForUser: false`) whenever the user has any allergen restriction configured. Allowed for users with no allergen restrictions.

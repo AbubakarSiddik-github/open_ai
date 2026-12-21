@@ -16,6 +16,7 @@
     "db:migrate": "npm --workspace apps/server run db:migrate",
     "db:seed": "npm --workspace apps/server run db:seed",
     "mcp:smoke": "npm --workspace apps/server exec -- tsx ../../scripts/mcp-smoke.ts",
+    "verify:live": "npm --workspace apps/server exec -- tsx ../../scripts/verify-live.ts",
     "eval": "npm --workspace apps/server exec -- tsx ../../scripts/eval.ts",
     "test": "npm --workspace apps/server run test"
   },

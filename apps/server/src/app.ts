@@ -57,10 +57,22 @@ export function createServerContext(deps: AppDependencies = {}): ServerContext {
   const requireAuth = createRequireAuth(authRepo);
   const optionalAuth = createOptionalAuth(authRepo);
 
+  const allowedOrigins = env.corsOrigin
+    .split(',')
+    .map((o) => o.trim())
+    .filter(Boolean);
+
   const app = express();
   app.use(
     cors({
-      origin: env.corsOrigin,
+      origin: (origin, callback) => {
+        // Allow server-to-server / curl / MCP Inspector requests with no Origin header
+        if (!origin) return callback(null, true);
+        if (allowedOrigins.includes('*') || allowedOrigins.includes(origin)) {
+          return callback(null, true);
+        }
+        return callback(new Error(`Origin ${origin} not allowed by CORS`));
+      },
       credentials: true,
       exposedHeaders: ['WWW-Authenticate', 'Mcp-Session-Id'],
     })

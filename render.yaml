@@ -1,0 +1,38 @@
+# Render Blueprint — Twiggy Commerce API, MCP Server (/mcp), and Genie Agent Backend
+# Note: Free plan spins down after 15 minutes of inactivity. For automated grading tests
+# that hit /api/eval/token and /mcp cold, use the "starter" plan (always-on) OR keep an
+# external uptime monitor pinging /health every 10 minutes.
+
+services:
+  - type: web
+    name: twiggy-server
+    runtime: node
+    plan: free # switch to "starter" to eliminate cold starts
+    region: frankfurt # matches Supabase eu-central-1 region
+    buildCommand: npm install && npm run build:server
+    startCommand: npm run start
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: 3001
+      - key: DATABASE_URL
+        sync: false # Set Supabase SESSION POOLER URI (aws-0-...pooler.supabase.com:5432/postgres)
+      - key: DATABASE_SSL
+        value: "true"
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GENIE_MODEL
+        value: gemini-3.5-flash-lite
+      - key: CORS_ORIGIN
+        sync: false # Comma-separated origins, e.g. https://your-genie.vercel.app,http://localhost:5173
+      - key: TOKEN_TTL_HOURS
+        value: "72"
+      - key: EVAL_TOKEN_TTL_HOURS
+        value: "24"
+      - key: CONFIRMATION_TTL_MINUTES
+        value: "10"
+      - key: ORDER_STEP_SECONDS
+        value: "12"

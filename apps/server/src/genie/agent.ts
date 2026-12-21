@@ -109,6 +109,36 @@ function summarizeToolOutput(raw: unknown): {
   return { summary, isError: false, structured };
 }
 
+export function buildGracefulFallbackMessage(opts: {
+  hitStepCap: boolean;
+  emptySearchCount: number;
+  closestRestaurants: Array<{ id: string; name: string; cuisine: string; etaMinutes: number }>;
+}): string {
+  const unique = new Map<string, { id: string; name: string; cuisine: string; etaMinutes: number }>();
+  for (const r of opts.closestRestaurants) {
+    if (!unique.has(r.id)) unique.set(r.id, r);
+  }
+  const suggestions = [...unique.values()].slice(0, 3);
+
+  if (suggestions.length > 0) {
+    const list = suggestions
+      .map((r) => `**${r.name}** (${r.cuisine}, ~${r.etaMinutes} min)`)
+      .join(', ');
+    if (opts.emptySearchCount >= 2) {
+      return `I couldn't find an exact match after checking a couple of searches. Closest open options near you include ${list}. Would you like me to look at the menu for one of these instead?`;
+    }
+    return `I reached my search limit before finalizing your cart. Closest open options I found include ${list}. Would you like me to pick a safe option from one of these?`;
+  }
+
+  if (opts.emptySearchCount >= 2) {
+    return "I searched twice and couldn't find an exact match in your city for those filters. Would you like to try a different dish or cuisine?";
+  }
+  if (opts.hitStepCap) {
+    return "I couldn't complete that request within the step limit without guessing. Could you share a slightly broader dish or cuisine preference so I can find a safe match?";
+  }
+  return 'Done! Let me know what you would like to do next.';
+}
+
 function buildRefusalResult(code: string, message: string, hint: string) {
   return {
     isError: true,
@@ -166,6 +196,9 @@ export async function runGenieTurn(params: RunGenieTurnParams): Promise<void> {
   let pendingPreview: PendingPreviewState | null = conversation.pendingPreview;
   const toolTraces: ToolTraceEntry[] = [];
   const totalUserMsgCount = priorMessages.filter((m) => m.role === 'user').length + 1;
+  const maxSteps = params.maxSteps ?? 8;
+  let emptySearchCount = 0;
+  const closestRestaurants: Array<{ id: string; name: string; cuisine: string; etaMinutes: number }> = [];
 
   // Connect to our OWN /mcp endpoint over Streamable HTTP using the logged-in user's bearer token
   const mcpUrl = params.mcpUrl ?? env.mcpLoopbackUrl;
@@ -288,6 +321,26 @@ export async function runGenieTurn(params: RunGenieTurnParams): Promise<void> {
             toolTraces.push(trace);
             onEvent({ type: 'tool_result', trace });
 
+            // Track search emptiness & closest alternatives for graceful fallback
+            if (!parsed.isError && toolName === 'search_restaurants' && parsed.structured) {
+              const count = Number(parsed.structured.count ?? 0);
+              if (count === 0) {
+                emptySearchCount += 1;
+              } else if (Array.isArray(parsed.structured.restaurants)) {
+                for (const item of parsed.structured.restaurants as Array<Record<string, unknown>>) {
+                  if (item.isOpen && item.safeForUser !== false) {
+                    const data = item.data as { name?: string; cuisine?: string } | undefined;
+                    closestRestaurants.push({
+                      id: String(item.id ?? ''),
+                      name: String(data?.name ?? item.id ?? 'Restaurant'),
+                      cuisine: String(data?.cuisine ?? ''),
+                      etaMinutes: Number(item.etaMinutes ?? 0),
+                    });
+                  }
+                }
+              }
+            }
+
             // Keep live cart panel & pendingPreview state synchronized after mutations
             if (!parsed.isError) {
               if (toolName === 'add_to_cart') {
@@ -359,7 +412,7 @@ export async function runGenieTurn(params: RunGenieTurnParams): Promise<void> {
       system,
       messages: historyMessages,
       tools: wrappedTools,
-      stopWhen: stepCountIs(params.maxSteps ?? 8),
+      stopWhen: stepCountIs(maxSteps),
     });
 
     let streamError: string | null = null;
@@ -389,10 +442,12 @@ export async function runGenieTurn(params: RunGenieTurnParams): Promise<void> {
     }
 
     if (!assistantText.trim()) {
-      const fallback =
-        toolTraces.length > 0
-          ? toolTraces[toolTraces.length - 1].summary
-          : 'Done! Let me know what you would like to do next.';
+      const hitStepCap = toolTraces.length >= maxSteps;
+      const fallback = buildGracefulFallbackMessage({
+        hitStepCap,
+        emptySearchCount,
+        closestRestaurants,
+      });
       assistantText = fallback;
       onEvent({ type: 'token', text: fallback });
     }

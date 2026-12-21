@@ -6,7 +6,11 @@ import { simulateReadableStream } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
 import { createServerContext } from '../src/app.js';
 import { isAffirmativeConfirmation } from '../src/genie/affirmative.js';
-import { runGenieTurn, type GenieStreamEvent } from '../src/genie/agent.js';
+import {
+  buildGracefulFallbackMessage,
+  runGenieTurn,
+  type GenieStreamEvent,
+} from '../src/genie/agent.js';
 import { InMemoryGenieRepository } from '../src/genie/repository.js';
 import { InMemoryGuardrailLogger } from '../src/guardrails/logger.js';
 import { AppError } from '../src/lib/errors.js';
@@ -769,6 +773,102 @@ describe('Phase 4 — Genie agent code-level gate & persistence', () => {
       assert.equal(preview.totalAmount, 316);
       assert.equal(preview.overBudget, true);
       assert.ok(preview.warnings.some((w) => w.includes('316') && w.includes('300')));
+    } finally {
+      ctx.simulator.stopAll();
+      await new Promise<void>((r) => server.close(() => r()));
+    }
+  });
+
+  it('produces a plain-language graceful fallback when step cap is hit or two searches return empty', async () => {
+    const emptyMsg = buildGracefulFallbackMessage({
+      hitStepCap: false,
+      emptySearchCount: 2,
+      closestRestaurants: [
+        { id: 'R001', name: 'Spicy Dosa Hub', cuisine: 'South Indian', etaMinutes: 22 },
+      ],
+    });
+    assert.ok(emptyMsg.includes('Spicy Dosa Hub'));
+    assert.ok(emptyMsg.includes('?'));
+    assert.equal(emptyMsg.includes('Found 0'), false);
+
+    const noMatchesAtAll = buildGracefulFallbackMessage({
+      hitStepCap: true,
+      emptySearchCount: 2,
+      closestRestaurants: [],
+    });
+    assert.ok(noMatchesAtAll.includes('?'));
+    assert.ok(/different dish|cuisine/i.test(noMatchesAtAll));
+
+    // Integration test: model performs 2 empty searches and stops without text (step cap hit)
+    const authRepo = new FakeAuthRepo();
+    const commerceRepo = new FakeCommerceRepo();
+    const genieRepo = new InMemoryGenieRepository();
+    const logger = new InMemoryGuardrailLogger();
+
+    const ctx = createServerContext({
+      authRepo,
+      commerceRepo,
+      genieRepo,
+      guardrailLogger: logger,
+      orderStepSeconds: 60,
+    });
+    const server = ctx.app.listen(0);
+    await new Promise<void>((r) => server.once('listening', r));
+    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+
+    try {
+      const tokRes = await fetch(`${base}/api/eval/token`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ diet: 'veg', allergens: [], city: 'Bengaluru', budget: 500 }),
+      });
+      const { token } = (await tokRes.json()) as { token: string };
+      const user = (await authRepo.findUserByToken(token))!;
+      const conv = await genieRepo.createConversation(user.id, 'Graceful fallback');
+
+      let step = 0;
+      const loopingEmptyModel = new MockLanguageModelV4({
+        doStream: async () => {
+          step += 1;
+          return {
+            stream: simulateReadableStream({
+              chunks: [
+                {
+                  type: 'tool-call',
+                  toolCallId: `call_${step}`,
+                  toolName: 'search_restaurants',
+                  input: JSON.stringify({ query: `nonexistent_dish_${step}` }),
+                },
+                {
+                  type: 'finish',
+                  finishReason: { unified: 'tool-calls', raw: 'tool_calls' },
+                  usage: zeroUsage,
+                },
+              ],
+            }),
+          };
+        },
+      });
+
+      let reply = '';
+      await runGenieTurn({
+        user,
+        bearerToken: token,
+        conversationId: conv.id,
+        userMessage: 'Find me something nonexistent',
+        mcpUrl: `${base}/mcp`,
+        modelOverride: loopingEmptyModel,
+        maxSteps: 2,
+        genieRepo,
+        commerceService: ctx.commerceService,
+        guardrailLogger: logger,
+        onEvent: (e) => {
+          if (e.type === 'token') reply += e.text;
+        },
+      });
+
+      assert.ok(reply.includes("couldn't find an exact match"), `Expected graceful fallback, got: ${reply}`);
+      assert.ok(reply.includes('?'), 'Expected a clarifying question in graceful fallback');
     } finally {
       ctx.simulator.stopAll();
       await new Promise<void>((r) => server.close(() => r()));
