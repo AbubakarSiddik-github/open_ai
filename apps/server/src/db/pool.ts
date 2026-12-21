@@ -16,8 +16,13 @@ export function getPool(): pg.Pool {
       connectionString: env.databaseUrl,
       ssl: env.databaseSsl ? { rejectUnauthorized: false } : undefined,
       max: 10,
-      idleTimeoutMillis: 30_000,
+      idleTimeoutMillis: 20_000,
       connectionTimeoutMillis: 10_000,
+      keepAlive: true,
+      keepAliveInitialDelayMillis: 10_000,
+    });
+    poolInstance.on('error', (err) => {
+      console.error('[pg pool idle error]', err.message);
     });
   }
   return poolInstance;

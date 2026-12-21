@@ -1,9 +1,15 @@
 import { env } from '../config/env.js';
+import type { GuardrailEventLogger } from '../guardrails/logger.js';
+import {
+  assertDishSafeForUser,
+  checkDishSafety,
+  evaluateBudgetAndHighValue,
+} from '../guardrails/policy.js';
 import { normalizeAllergens } from '../lib/allergens.js';
 import { isDishAllowedForDiet } from '../lib/diet.js';
-import { AppError } from '../lib/errors.js';
+import { AppError, isAppError } from '../lib/errors.js';
 import { estimateEtaMinutes, estimateTravelMinutes, haversineKm } from '../lib/geo.js';
-import { computeBill, computeCartHash, HIGH_VALUE_ORDER_THRESHOLD } from '../lib/pricing.js';
+import { computeBill, computeCartHash } from '../lib/pricing.js';
 import type { ActiveCartSnapshot, CommerceRepository } from '../repositories/commerceRepo.js';
 import type {
   AuthUser,
@@ -96,15 +102,44 @@ function formatCartView(snapshot: ActiveCartSnapshot, user: AuthUser): CartView 
 export class CommerceService {
   private readonly repo: CommerceRepository;
   private readonly simulator: OrderSimulator;
+  private readonly guardrailLogger?: GuardrailEventLogger;
 
-  constructor(repo: CommerceRepository, simulator: OrderSimulator) {
+  constructor(
+    repo: CommerceRepository,
+    simulator: OrderSimulator,
+    guardrailLogger?: GuardrailEventLogger
+  ) {
     this.repo = repo;
     this.simulator = simulator;
+    this.guardrailLogger = guardrailLogger;
+  }
+
+  private async logBlocked(
+    userId: string,
+    tool: string,
+    code: string,
+    extra?: { dishId?: string; restaurantId?: string; message?: string; metadata?: Record<string, unknown> }
+  ): Promise<void> {
+    if (!this.guardrailLogger) return;
+    await this.guardrailLogger.log({
+      userId,
+      tool,
+      code,
+      dishId: extra?.dishId,
+      restaurantId: extra?.restaurantId,
+      message: extra?.message,
+      metadata: extra?.metadata,
+    });
+  }
+
+  async findDishWithRestaurant(dishId: string) {
+    return this.repo.findDishWithRestaurant(dishId);
   }
 
   async searchRestaurants(
     location: SearchLocation,
-    filters: RestaurantSearchFilters = {}
+    filters: RestaurantSearchFilters = {},
+    user?: AuthUser
   ): Promise<RestaurantSearchResult[]> {
     const allRestaurants = await this.repo.listRestaurants();
     const cityFilter =
@@ -167,7 +202,6 @@ export class CommerceService {
         )
       );
 
-      // Enforce dish/query matching whenever a query or dish-level filter is present
       if ((hasDishFilters || queryFilter) && matchedDishes.length === 0) {
         if (!(restaurantMatchesQuery && !hasDishFilters)) {
           continue;
@@ -185,6 +219,20 @@ export class CommerceService {
         continue;
       }
 
+      const safeDishCount = user
+        ? poolForPrep.filter((d) => checkDishSafety(user, d).safe).length
+        : poolForPrep.length;
+
+      let safeForUser = r.isOpen;
+      let blockedReason: string | null = null;
+      if (!r.isOpen) {
+        safeForUser = false;
+        blockedReason = 'RESTAURANT_CLOSED';
+      } else if (user && poolForPrep.length > 0 && safeDishCount === 0) {
+        safeForUser = false;
+        blockedReason = 'No dishes match your diet and allergen profile.';
+      }
+
       const minDishPrice =
         matchedDishes.length > 0 ? Math.min(...matchedDishes.map((d) => d.price)) : null;
 
@@ -196,11 +244,16 @@ export class CommerceService {
         etaMinutes,
         minDishPrice,
         matchedDishCount: matchedDishes.length,
+        safeDishCount,
+        closed: !r.isOpen,
+        safeForUser,
+        blockedReason,
       });
     }
 
     results.sort((a, b) => {
       if (a.isOpen !== b.isOpen) return a.isOpen ? -1 : 1;
+      if (a.safeForUser !== b.safeForUser) return a.safeForUser ? -1 : 1;
       if (b.rating !== a.rating) return b.rating - a.rating;
       return a.etaMinutes - b.etaMinutes;
     });
@@ -212,7 +265,8 @@ export class CommerceService {
   async getMenu(
     location: SearchLocation,
     restaurantId: string,
-    filters: MenuFilters = {}
+    filters: MenuFilters = {},
+    user?: AuthUser
   ): Promise<MenuResponse> {
     const restaurant = await this.repo.findRestaurantById(restaurantId);
     if (!restaurant) {
@@ -225,18 +279,30 @@ export class CommerceService {
 
     const filtered = dishes
       .filter((d) => dishMatchesFilters(d, filters, false))
-      .map((d) => ({
-        ...d,
-        distanceKm,
-        travelMinutes,
-        etaMinutes: estimateEtaMinutes(d.prepMinutes, distanceKm),
-      }));
+      .map((d) => {
+        const safety = user ? checkDishSafety(user, d) : { safe: true as const, blockedReason: null };
+        const dishSafe = restaurant.isOpen && safety.safe;
+        const blockedReason = !restaurant.isOpen
+          ? 'RESTAURANT_CLOSED'
+          : safety.blockedReason;
+        return {
+          ...d,
+          distanceKm,
+          travelMinutes,
+          etaMinutes: estimateEtaMinutes(d.prepMinutes, distanceKm),
+          safeForUser: dishSafe,
+          blockedReason,
+        };
+      });
 
     return {
       restaurant: {
         ...restaurant,
         distanceKm,
         travelMinutes,
+        closed: !restaurant.isOpen,
+        safeForUser: restaurant.isOpen,
+        blockedReason: restaurant.isOpen ? null : 'RESTAURANT_CLOSED',
       },
       dishes: filtered,
     };
@@ -251,10 +317,33 @@ export class CommerceService {
     user: AuthUser,
     dishId: string,
     quantity: number,
-    replaceCart = false
+    replaceCart = false,
+    expectedRestaurantId?: string,
+    mode: 'add' | 'set' = 'add'
   ): Promise<CartView> {
+    if (mode === 'set' && quantity === 0) {
+      if (expectedRestaurantId) {
+        const found = await this.repo.findDishWithRestaurant(dishId);
+        if (found && found.restaurant.id !== expectedRestaurantId) {
+          throw new AppError(
+            400,
+            'dish_restaurant_mismatch',
+            `Dish ${dishId} belongs to ${found.restaurant.id}, not ${expectedRestaurantId}.`
+          );
+        }
+      }
+      const snapshot = await this.repo.setCartItemQuantity(user.id, dishId, 0);
+      return formatCartView(snapshot, user);
+    }
+
     if (!Number.isInteger(quantity) || quantity < 1 || quantity > 50) {
-      throw new AppError(400, 'invalid_quantity', 'Quantity must be an integer between 1 and 50.');
+      throw new AppError(
+        400,
+        'invalid_quantity',
+        mode === 'set'
+          ? 'Quantity must be an integer between 0 and 50 when mode is "set".'
+          : 'Quantity must be an integer between 1 and 50 when mode is "add".'
+      );
     }
 
     const found = await this.repo.findDishWithRestaurant(dishId);
@@ -262,12 +351,54 @@ export class CommerceService {
       throw new AppError(404, 'dish_not_found', `Dish ${dishId} not found.`);
     }
 
-    if (!found.restaurant.isOpen) {
+    if (expectedRestaurantId && found.restaurant.id !== expectedRestaurantId) {
+      await this.logBlocked(user.id, 'add_to_cart', 'DISH_RESTAURANT_MISMATCH', {
+        dishId,
+        restaurantId: expectedRestaurantId,
+        message: `Dish ${dishId} belongs to ${found.restaurant.id}`,
+      });
       throw new AppError(
-        409,
-        'restaurant_closed',
-        `${found.restaurant.name} (${found.restaurant.id}) is currently closed and cannot take orders.`
+        400,
+        'dish_restaurant_mismatch',
+        `Dish ${dishId} belongs to ${found.restaurant.id}, not ${expectedRestaurantId}.`
       );
+    }
+
+    if (!found.restaurant.isOpen) {
+      const msg = `${found.restaurant.name} (${found.restaurant.id}) is currently closed and cannot take orders.`;
+      await this.logBlocked(user.id, 'add_to_cart', 'RESTAURANT_CLOSED', {
+        dishId,
+        restaurantId: found.restaurant.id,
+        message: msg,
+      });
+      throw new AppError(409, 'restaurant_closed', msg);
+    }
+
+    // M5 code-level guardrails: allergens + diet (cannot be bypassed by prompt or caller)
+    try {
+      assertDishSafeForUser(user, found.dish);
+    } catch (err) {
+      if (isAppError(err)) {
+        await this.logBlocked(user.id, 'add_to_cart', err.code.toUpperCase(), {
+          dishId: found.dish.id,
+          restaurantId: found.restaurant.id,
+          message: err.message,
+          metadata:
+            err.details && typeof err.details === 'object'
+              ? (err.details as Record<string, unknown>)
+              : undefined,
+        });
+      }
+      throw err;
+    }
+
+    if (mode === 'set') {
+      const current = await this.repo.getCartSnapshot(user.id);
+      const alreadyInCart = current.items.some((i) => i.dishId === found.dish.id);
+      if (alreadyInCart) {
+        const snapshot = await this.repo.setCartItemQuantity(user.id, found.dish.id, quantity);
+        return formatCartView(snapshot, user);
+      }
     }
 
     const snapshot = await this.repo.upsertCartItem({
@@ -306,11 +437,32 @@ export class CommerceService {
     }
 
     if (!snapshot.restaurant.isOpen) {
-      throw new AppError(
-        409,
-        'restaurant_closed',
-        `${snapshot.restaurant.name} (${snapshot.restaurant.id}) is currently closed and cannot take orders.`
-      );
+      const msg = `${snapshot.restaurant.name} (${snapshot.restaurant.id}) is currently closed and cannot take orders.`;
+      await this.logBlocked(user.id, 'preview_order', 'RESTAURANT_CLOSED', {
+        restaurantId: snapshot.restaurant.id,
+        message: msg,
+      });
+      throw new AppError(409, 'restaurant_closed', msg);
+    }
+
+    // M5: Re-validate EVERY item in cart (profile may have changed after add_to_cart)
+    for (const item of snapshot.items) {
+      try {
+        assertDishSafeForUser(user, item);
+      } catch (err) {
+        if (isAppError(err)) {
+          await this.logBlocked(user.id, 'preview_order', err.code.toUpperCase(), {
+            dishId: item.dishId,
+            restaurantId: snapshot.restaurant.id,
+            message: err.message,
+            metadata:
+              err.details && typeof err.details === 'object'
+                ? (err.details as Record<string, unknown>)
+                : undefined,
+          });
+        }
+        throw err;
+      }
     }
 
     const distanceKm = haversineKm(
@@ -322,6 +474,7 @@ export class CommerceService {
     const maxPrep = Math.max(...snapshot.items.map((i) => i.prepMinutes));
     const etaMinutes = estimateEtaMinutes(maxPrep, distanceKm);
     const bill = computeBill(snapshot.items);
+    const budgetEval = evaluateBudgetAndHighValue(bill.totalAmount, user.defaultBudget);
     const cartHash = computeCartHash(snapshot.restaurant.id, snapshot.items);
     const expiresAt = new Date(Date.now() + env.confirmationTtlMinutes * 60 * 1000);
 
@@ -335,21 +488,9 @@ export class CommerceService {
       taxes: bill.taxes,
       totalAmount: bill.totalAmount,
       etaMinutes,
-      requiresHighValueConfirm: bill.requiresHighValueConfirm,
+      requiresHighValueConfirm: budgetEval.requiresHighValueConfirmation,
       expiresAt,
     });
-
-    const warnings: string[] = [];
-    if (bill.requiresHighValueConfirm) {
-      warnings.push(
-        `Order total ₹${bill.totalAmount} exceeds ₹${HIGH_VALUE_ORDER_THRESHOLD}. Explicit re-confirmation is required before placing this order.`
-      );
-    }
-    if (bill.totalAmount > user.defaultBudget) {
-      warnings.push(
-        `Order total ₹${bill.totalAmount} is above your default budget of ₹${user.defaultBudget}.`
-      );
-    }
 
     return {
       confirmationId: confirmation.id,
@@ -361,15 +502,17 @@ export class CommerceService {
       taxes: bill.taxes,
       totalAmount: bill.totalAmount,
       etaMinutes,
-      requiresHighValueConfirm: bill.requiresHighValueConfirm,
-      warnings,
+      overBudget: budgetEval.overBudget,
+      requiresHighValueConfirmation: budgetEval.requiresHighValueConfirmation,
+      requiresHighValueConfirm: budgetEval.requiresHighValueConfirmation,
+      warnings: budgetEval.warnings,
     };
   }
 
   async placeOrder(
     user: AuthUser,
     confirmationId: string,
-    highValueConfirmed = false
+    acknowledgeHighValue = false
   ): Promise<OrderView> {
     if (!confirmationId || typeof confirmationId !== 'string') {
       throw new AppError(
@@ -379,15 +522,48 @@ export class CommerceService {
       );
     }
 
-    const order = await this.repo.placeOrderFromConfirmation({
-      user,
-      confirmationId,
-      highValueConfirmed,
-      computeCurrentHash: computeCartHash,
-    });
+    // Defense-in-depth: re-verify current cart items still respect user profile
+    const snapshot = await this.repo.getCartSnapshot(user.id);
+    if (snapshot.items.length > 0) {
+      for (const item of snapshot.items) {
+        try {
+          assertDishSafeForUser(user, item);
+        } catch (err) {
+          if (isAppError(err)) {
+            await this.logBlocked(user.id, 'place_order', err.code.toUpperCase(), {
+              dishId: item.dishId,
+              restaurantId: snapshot.restaurant?.id,
+              message: err.message,
+            });
+          }
+          throw err;
+        }
+      }
+    }
 
-    this.simulator.schedule(order.id, order.status);
-    return order;
+    try {
+      const order = await this.repo.placeOrderFromConfirmation({
+        user,
+        confirmationId,
+        highValueConfirmed: acknowledgeHighValue,
+        computeCurrentHash: computeCartHash,
+      });
+
+      this.simulator.schedule(order.id, order.status);
+      return order;
+    } catch (err) {
+      if (isAppError(err)) {
+        const mappedCode =
+          err.code === 'high_value_not_confirmed'
+            ? 'HIGH_VALUE_NOT_CONFIRMED'
+            : err.code.toUpperCase();
+        await this.logBlocked(user.id, 'place_order', mappedCode, {
+          restaurantId: snapshot.restaurant?.id,
+          message: err.message,
+        });
+      }
+      throw err;
+    }
   }
 
   async listOrders(user: AuthUser): Promise<OrderView[]> {

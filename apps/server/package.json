@@ -12,6 +12,10 @@
     "test": "tsx --test tests/*.test.ts"
   },
   "dependencies": {
+    "@ai-sdk/google": "^4.0.147",
+    "@ai-sdk/mcp": "^2.0.120",
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "ai": "^7.1.16",
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",
     "express": "^4.21.2",

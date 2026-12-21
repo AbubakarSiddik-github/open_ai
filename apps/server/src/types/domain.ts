@@ -126,6 +126,10 @@ export interface RestaurantSearchResult extends RestaurantRecord {
   etaMinutes: number;
   minDishPrice: number | null;
   matchedDishCount: number;
+  safeDishCount: number;
+  closed: boolean;
+  safeForUser: boolean;
+  blockedReason: string | null;
 }
 
 export interface MenuFilters {
@@ -141,12 +145,17 @@ export interface MenuDishView extends DishRecord {
   etaMinutes: number;
   distanceKm: number;
   travelMinutes: number;
+  safeForUser: boolean;
+  blockedReason: string | null;
 }
 
 export interface MenuResponse {
   restaurant: RestaurantRecord & {
     distanceKm: number;
     travelMinutes: number;
+    closed: boolean;
+    safeForUser: boolean;
+    blockedReason: string | null;
   };
   dishes: MenuDishView[];
 }
@@ -189,6 +198,8 @@ export interface OrderPreview {
   taxes: number;
   totalAmount: number;
   etaMinutes: number;
+  overBudget: boolean;
+  requiresHighValueConfirmation: boolean;
   requiresHighValueConfirm: boolean;
   warnings: string[];
 }

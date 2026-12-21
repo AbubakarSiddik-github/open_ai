@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import type { AddressInfo } from 'node:net';
 import { describe, it } from 'node:test';
 import { createServerContext } from '../src/app.js';
+import { InMemoryGuardrailLogger } from '../src/guardrails/logger.js';
 import { AppError } from '../src/lib/errors.js';
 import { estimateEtaMinutes, haversineKm } from '../src/lib/geo.js';
 import { generateOpaqueToken, hashToken } from '../src/lib/tokens.js';
@@ -412,6 +413,7 @@ async function withServer(
   const ctx = createServerContext({
     authRepo: new FakeAuthRepo(),
     commerceRepo: new FakeCommerceRepo(),
+    guardrailLogger: new InMemoryGuardrailLogger(),
     orderStepSeconds,
   });
   const server = ctx.app.listen(0);

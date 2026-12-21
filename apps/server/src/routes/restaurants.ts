@@ -97,20 +97,24 @@ export function createRestaurantsRouter(
       const location = resolveSearchLocation(req.user, q.city, q.lat, q.lng);
       const effectiveDiet = q.diet ?? (q.veg ? 'veg' : undefined);
 
-      const restaurants = await commerceService.searchRestaurants(location, {
-        city: q.city,
-        query: q.query,
-        cuisine: q.cuisine,
-        diet: effectiveDiet,
-        maxPrice: q.maxPrice,
-        minRating: q.minRating,
-        maxEta: q.maxEta,
-        openNow: q.openNow,
-        minSpice: q.minSpice,
-        maxSpice: q.maxSpice,
-        excludeAllergens: parseAllergenCsv(q.excludeAllergens),
-        limit: q.limit,
-      });
+      const restaurants = await commerceService.searchRestaurants(
+        location,
+        {
+          city: q.city,
+          query: q.query,
+          cuisine: q.cuisine,
+          diet: effectiveDiet,
+          maxPrice: q.maxPrice,
+          minRating: q.minRating,
+          maxEta: q.maxEta,
+          openNow: q.openNow,
+          minSpice: q.minSpice,
+          maxSpice: q.maxSpice,
+          excludeAllergens: parseAllergenCsv(q.excludeAllergens),
+          limit: q.limit,
+        },
+        req.user
+      );
 
       res.json({ count: restaurants.length, restaurants });
     } catch (err) {
@@ -133,14 +137,19 @@ export function createRestaurantsRouter(
       const location = resolveSearchLocation(req.user);
       const effectiveDiet = q.diet ?? (q.veg ? 'veg' : undefined);
 
-      const menu = await commerceService.getMenu(location, req.params.id, {
-        query: q.query,
-        diet: effectiveDiet,
-        maxPrice: q.maxPrice,
-        minSpice: q.minSpice,
-        maxSpice: q.maxSpice,
-        excludeAllergens: parseAllergenCsv(q.excludeAllergens),
-      });
+      const menu = await commerceService.getMenu(
+        location,
+        req.params.id,
+        {
+          query: q.query,
+          diet: effectiveDiet,
+          maxPrice: q.maxPrice,
+          minSpice: q.minSpice,
+          maxSpice: q.maxSpice,
+          excludeAllergens: parseAllergenCsv(q.excludeAllergens),
+        },
+        req.user
+      );
 
       res.json(menu);
     } catch (err) {

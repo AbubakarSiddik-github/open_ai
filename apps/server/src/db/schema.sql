@@ -146,3 +146,43 @@ CREATE TABLE IF NOT EXISTS order_items (
 );
 
 CREATE INDEX IF NOT EXISTS idx_order_items_order ON order_items(order_id);
+
+-- 10. Guardrail Events (audit log for blocked actions — used in evals & safety monitoring)
+CREATE TABLE IF NOT EXISTS guardrail_events (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID REFERENCES users(id) ON DELETE SET NULL,
+  tool TEXT NOT NULL,
+  code TEXT NOT NULL,
+  dish_id TEXT,
+  restaurant_id TEXT,
+  message TEXT,
+  metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_guardrail_events_user ON guardrail_events(user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_guardrail_events_code ON guardrail_events(code, created_at DESC);
+
+-- 11. Genie Conversations (persisted multi-turn context & confirmation gate state per user)
+CREATE TABLE IF NOT EXISTS genie_conversations (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  title TEXT NOT NULL DEFAULT 'New order chat',
+  pending_preview_json JSONB,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_genie_conversations_user ON genie_conversations(user_id, updated_at DESC);
+
+-- 12. Genie Messages (persisted chat history + G1 tool-call traces)
+CREATE TABLE IF NOT EXISTS genie_messages (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  conversation_id UUID NOT NULL REFERENCES genie_conversations(id) ON DELETE CASCADE,
+  role TEXT NOT NULL CHECK (role IN ('user', 'assistant')),
+  content TEXT NOT NULL,
+  tool_traces_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_genie_messages_conv ON genie_messages(conversation_id, created_at ASC);

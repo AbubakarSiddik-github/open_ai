@@ -1,7 +1,16 @@
 import cors from 'cors';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { env } from './config/env.js';
+import {
+  PostgresGenieRepository,
+  type GenieRepository,
+} from './genie/repository.js';
+import {
+  PostgresGuardrailLogger,
+  type GuardrailEventLogger,
+} from './guardrails/logger.js';
 import { isAppError } from './lib/errors.js';
+import { createMcpRouter } from './mcp/router.js';
 import { createOptionalAuth, createRequireAuth } from './middleware/auth.js';
 import { PostgresAuthRepository, type AuthRepository } from './repositories/authRepo.js';
 import {
@@ -11,6 +20,7 @@ import {
 import { createAuthRouter } from './routes/auth.js';
 import { createCartRouter } from './routes/cart.js';
 import { createEvalRouter } from './routes/eval.js';
+import { createGenieRouter } from './routes/genie.js';
 import { createOrdersRouter } from './routes/orders.js';
 import { createProfileRouter } from './routes/profile.js';
 import { createRestaurantsRouter } from './routes/restaurants.js';
@@ -20,7 +30,10 @@ import { OrderSimulator } from './services/orderSimulator.js';
 export interface AppDependencies {
   authRepo?: AuthRepository;
   commerceRepo?: CommerceRepository;
+  genieRepo?: GenieRepository;
+  guardrailLogger?: GuardrailEventLogger;
   orderStepSeconds?: number;
+  getMcpUrl?: () => string;
 }
 
 export interface ServerContext {
@@ -28,20 +41,30 @@ export interface ServerContext {
   authRepo: AuthRepository;
   commerceRepo: CommerceRepository;
   commerceService: CommerceService;
+  genieRepo: GenieRepository;
+  guardrailLogger: GuardrailEventLogger;
   simulator: OrderSimulator;
 }
 
 export function createServerContext(deps: AppDependencies = {}): ServerContext {
   const authRepo = deps.authRepo ?? new PostgresAuthRepository();
   const commerceRepo = deps.commerceRepo ?? new PostgresCommerceRepository();
+  const genieRepo = deps.genieRepo ?? new PostgresGenieRepository();
+  const guardrailLogger = deps.guardrailLogger ?? new PostgresGuardrailLogger();
   const simulator = new OrderSimulator(commerceRepo, deps.orderStepSeconds ?? env.orderStepSeconds);
-  const commerceService = new CommerceService(commerceRepo, simulator);
+  const commerceService = new CommerceService(commerceRepo, simulator, guardrailLogger);
 
   const requireAuth = createRequireAuth(authRepo);
   const optionalAuth = createOptionalAuth(authRepo);
 
   const app = express();
-  app.use(cors({ origin: env.corsOrigin, credentials: true }));
+  app.use(
+    cors({
+      origin: env.corsOrigin,
+      credentials: true,
+      exposedHeaders: ['WWW-Authenticate', 'Mcp-Session-Id'],
+    })
+  );
   app.use(express.json({ limit: '1mb' }));
 
   app.get('/health', (_req, res) => {
@@ -67,6 +90,33 @@ export function createServerContext(deps: AppDependencies = {}): ServerContext {
   app.use('/api/cart', createCartRouter(commerceService, requireAuth));
   app.use('/api/orders', createOrdersRouter(commerceService, simulator, requireAuth));
 
+  // M3: Remote Streamable HTTP MCP Server (stateless, per-user Bearer auth)
+  app.use('/mcp', createMcpRouter(authRepo, commerceService, guardrailLogger));
+
+  // M4 + G1: Genie streaming web agent (connects to /mcp with caller's bearer token)
+  app.use(
+    '/api/genie',
+    createGenieRouter({
+      genieRepo,
+      commerceService,
+      guardrailLogger,
+      requireAuth,
+      getMcpUrl: deps.getMcpUrl,
+    })
+  );
+
+  // M5: Guardrail audit events endpoint (per-user, for debugging & evals)
+  app.get('/api/guardrails/events', requireAuth, async (req, res, next) => {
+    try {
+      const events = guardrailLogger.listRecent
+        ? await guardrailLogger.listRecent(req.user!.id, 100)
+        : [];
+      res.json({ events });
+    } catch (err) {
+      next(err);
+    }
+  });
+
   app.use((_req, res) => {
     res.status(404).json({ error: 'not_found', message: 'Route not found.' });
   });
@@ -88,7 +138,7 @@ export function createServerContext(deps: AppDependencies = {}): ServerContext {
     });
   });
 
-  return { app, authRepo, commerceRepo, commerceService, simulator };
+  return { app, authRepo, commerceRepo, commerceService, genieRepo, guardrailLogger, simulator };
 }
 
 export function createApp(deps: AppDependencies = {}): express.Express {

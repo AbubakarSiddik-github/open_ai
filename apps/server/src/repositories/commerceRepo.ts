@@ -669,9 +669,14 @@ export class PostgresCommerceRepository implements CommerceRepository {
       if (conf.requiresHighValueConfirm && !params.highValueConfirmed) {
         throw new AppError(
           409,
-          'high_value_confirmation_required',
-          `This order total (₹${conf.totalAmount}) exceeds ₹2,000. Explicit confirmation is required (highValueConfirmed: true).`,
-          { totalAmount: conf.totalAmount, threshold: 2000 }
+          'high_value_not_confirmed',
+          `This order total (₹${conf.totalAmount}) exceeds ₹2,000. Explicit confirmation is required (acknowledgeHighValue: true).`,
+          {
+            code: 'HIGH_VALUE_NOT_CONFIRMED',
+            totalAmount: conf.totalAmount,
+            threshold: 2000,
+            hint: 'Show the total to the user and get explicit approval before calling place_order with acknowledgeHighValue: true.',
+          }
         );
       }
 

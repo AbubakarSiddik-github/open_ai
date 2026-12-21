@@ -6,7 +6,8 @@ import type { OrderSimulator } from '../services/orderSimulator.js';
 
 const placeOrderSchema = z.object({
   confirmationId: z.string().trim().min(1),
-  highValueConfirmed: z.boolean().optional().default(false),
+  acknowledgeHighValue: z.boolean().optional(),
+  highValueConfirmed: z.boolean().optional(),
 });
 
 const cancelOrderSchema = z
@@ -46,7 +47,7 @@ export function createOrdersRouter(
       const order = await commerceService.placeOrder(
         req.user!,
         parsed.data.confirmationId,
-        parsed.data.highValueConfirmed
+        Boolean(parsed.data.acknowledgeHighValue ?? parsed.data.highValueConfirmed)
       );
       res.status(201).json({ order });
     } catch (err) {

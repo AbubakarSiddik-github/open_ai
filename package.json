@@ -3,14 +3,19 @@
   "private": true,
   "version": "0.1.0",
   "workspaces": [
-    "apps/server"
+    "apps/server",
+    "apps/genie"
   ],
   "scripts": {
     "dev": "npm --workspace apps/server run dev",
-    "build": "npm --workspace apps/server run build",
+    "dev:genie": "npm --workspace apps/genie run dev",
+    "build": "npm --workspace apps/server run build && npm --workspace apps/genie run build",
+    "build:server": "npm --workspace apps/server run build",
+    "build:genie": "npm --workspace apps/genie run build",
     "start": "npm --workspace apps/server run start",
     "db:migrate": "npm --workspace apps/server run db:migrate",
     "db:seed": "npm --workspace apps/server run db:seed",
+    "mcp:smoke": "npm --workspace apps/server exec -- tsx ../../scripts/mcp-smoke.ts",
     "test": "npm --workspace apps/server run test"
   },
   "engines": {
