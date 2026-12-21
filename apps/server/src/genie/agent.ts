@@ -16,6 +16,12 @@ import { buildGenieSystemPrompt } from './prompts.js';
 import type { GenieRepository } from './repository.js';
 import type { PendingPreviewState, ToolTraceEntry } from './types.js';
 
+export interface TokenUsage {
+  inputTokens: number;
+  outputTokens: number;
+  totalTokens: number;
+}
+
 export type GenieStreamEvent =
   | { type: 'meta'; conversationId: string; model: string }
   | { type: 'token'; text: string }
@@ -36,6 +42,7 @@ export type GenieStreamEvent =
       content: string;
       toolTraces: ToolTraceEntry[];
       pendingPreview: PendingPreviewState | null;
+      usage?: TokenUsage;
     }
   | { type: 'error'; message: string };
 
@@ -397,6 +404,22 @@ export async function runGenieTurn(params: RunGenieTurnParams): Promise<void> {
       toolTraces,
     });
 
+    let usage: TokenUsage | undefined;
+    try {
+      const rawUsage = (await streamResult.totalUsage) ?? (await streamResult.usage);
+      if (rawUsage) {
+        const inputTokens = Number(rawUsage.inputTokens ?? 0);
+        const outputTokens = Number(rawUsage.outputTokens ?? 0);
+        usage = {
+          inputTokens,
+          outputTokens,
+          totalTokens: Number(rawUsage.totalTokens ?? inputTokens + outputTokens),
+        };
+      }
+    } catch {
+      // Usage reporting is best-effort
+    }
+
     onEvent({
       type: 'done',
       conversationId,
@@ -404,6 +427,7 @@ export async function runGenieTurn(params: RunGenieTurnParams): Promise<void> {
       content: saved.content,
       toolTraces,
       pendingPreview,
+      usage,
     });
   } finally {
     await mcpClient.close().catch(() => undefined);
