@@ -12,10 +12,10 @@ AI-ready food delivery platform built for the **India AI Open (Round 2)**: a Com
 
 | Service | URL |
 | --- | --- |
-| **Commerce API + `/mcp` + Genie Backend** | `<RENDER_OR_RAILWAY_URL>` *(set after deploy)* |
-| **MCP Endpoint** | `<RENDER_OR_RAILWAY_URL>/mcp` |
-| **Health Check** | `<RENDER_OR_RAILWAY_URL>/health` |
-| **Genie Web UI** | `<VERCEL_URL>` *(set after deploy)* |
+| **Commerce API + `/mcp` + Genie Backend** | https://twiggy-server-014v.onrender.com |
+| **MCP Endpoint** | https://twiggy-server-014v.onrender.com/mcp |
+| **Health Check** | https://twiggy-server-014v.onrender.com/health |
+| **Genie Web UI** | https://open-5dry10av1-1ep23ec111usiddik331-3606s-projects.vercel.app |
 
 > **Cold-start strategy:** `render.yaml` defaults to `free` for previewing. Because free Render instances spin down after 15 minutes of inactivity and automated hidden tests hit `/api/eval/token` and `/mcp` directly, switch to the **`starter`** plan (always-on) **or** configure an uptime monitor to ping `GET /health` every 10 minutes.
 
@@ -43,7 +43,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for the Mermaid diagram and key design de
 - [x] **Phase 3 (M5):** Code-level guardrails (allergens + synonyms, strict diet hierarchy, whole-cart `preview_order` re-validation, `safeForUser`/`blockedReason`, `overBudget` & ₹2,000 `HIGH_VALUE_NOT_CONFIRMED` gate, prompt-injection sanitizer with 0 false positives, `guardrail_events` audit table).
 - [x] **Phase 4 (M4 & G1):** Genie streaming web agent (`apps/genie`, `POST /api/genie/chat`, `gemini-3.5-flash-lite`, `add_to_cart` `mode: "add" | "set"`, code-level `place_order` confirmation gate, graceful step-cap fallback, persistence, G1 trace, live cart).
 - [x] **Phase 5 (M6):** End-to-end eval harness (`scripts/eval.ts`, `npm run eval`) — **39/40 (97.5%)** task success, **0 constraint violations**. See [evals/results.md](evals/results.md).
-- [ ] **Phase 6:** Render/Railway + Vercel deployment & live `scripts/verify-live.ts` output *(awaiting account URLs)*.
+- [x] **Phase 6:** Render + Vercel deployment, live Supabase tables verified, `scripts/verify-live.ts` green, `ARCHITECTURE.md` & `README.md` complete.
 
 ---
 
@@ -93,7 +93,7 @@ curl -X POST http://localhost:3001/api/eval/token \
   -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
 
 # Production
-curl -X POST https://<RENDER_OR_RAILWAY_URL>/api/eval/token \
+curl -X POST https://twiggy-server-014v.onrender.com/api/eval/token \
   -H "Content-Type: application/json" \
   -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
 ```
@@ -110,7 +110,7 @@ Use it as `Authorization: Bearer <token>`.
 
 ## Connect an MCP Client
 
-**Endpoint:** `https://<RENDER_OR_RAILWAY_URL>/mcp` (or `http://localhost:3001/mcp` locally)  
+**Endpoint:** `https://twiggy-server-014v.onrender.com/mcp` (or `http://localhost:3001/mcp` locally)  
 **Transport:** Streamable HTTP (stateless mode; Bearer token required on every request)
 
 ### MCP Tools (8)
@@ -132,7 +132,7 @@ Use it as `Authorization: Bearer <token>`.
 npx @modelcontextprotocol/inspector
 ```
 
-Select **Streamable HTTP**, URL `https://<RENDER_OR_RAILWAY_URL>/mcp` (or `http://localhost:3001/mcp`), and add header `Authorization: Bearer <YOUR_TOKEN>`.
+Select **Streamable HTTP**, URL `https://twiggy-server-014v.onrender.com/mcp` (or `http://localhost:3001/mcp`), and add header `Authorization: Bearer <YOUR_TOKEN>`.
 
 ### Cursor (`~/.cursor/mcp.json`)
 
@@ -140,7 +140,7 @@ Select **Streamable HTTP**, URL `https://<RENDER_OR_RAILWAY_URL>/mcp` (or `http:
 {
   "mcpServers": {
     "twiggy": {
-      "url": "https://<RENDER_OR_RAILWAY_URL>/mcp",
+      "url": "https://twiggy-server-014v.onrender.com/mcp",
       "headers": {
         "Authorization": "Bearer <YOUR_TOKEN>"
       }
@@ -159,7 +159,7 @@ Select **Streamable HTTP**, URL `https://<RENDER_OR_RAILWAY_URL>/mcp` (or `http:
       "args": [
         "-y",
         "mcp-remote",
-        "https://<RENDER_OR_RAILWAY_URL>/mcp",
+        "https://twiggy-server-014v.onrender.com/mcp",
         "--header",
         "Authorization: Bearer <YOUR_TOKEN>"
       ]
@@ -233,7 +233,30 @@ npm run build:server
 npm test                                                              # 20/20 unit & integration tests
 npm --workspace apps/server exec -- tsx ../../scripts/check-sanitizer.ts  # 8/8 injected, 0 FP
 npm run mcp:smoke                                                     # official SDK client vs /mcp
-BASE_URL=https://<RENDER_OR_RAILWAY_URL> npm run verify:live          # full production verification
+BASE_URL=https://twiggy-server-014v.onrender.com npm run verify:live          # full production verification
+```
+
+### Live Verification Output (`2026-12-21`)
+
+```text
+Verifying live Twiggy server: https://twiggy-server-014v.onrender.com
+✓ GET /health -> 200 ok
+✓ POST /mcp without Bearer token -> 401 + WWW-Authenticate
+✓ POST /api/eval/token succeeded for all 4 diets (veg, jain, eggetarian, nonveg)
+✓ listTools -> exact 8 tools registered
+✓ search_restaurants -> 20 results (picked R031 Biryani Express 31)
+✓ get_menu(R031) -> 20 dish(es) (picked D0751 Gulab Jamun)
+✓ add_to_cart -> total ₹226
+✓ view_cart -> 1 item(s), ETA 42m
+✓ preview_order -> conf_b83212a7554f0eaa9d8a5ea1 (₹226)
+✓ place_order (missing id) -> rejected
+✓ place_order (fake id) -> rejected (CONFIRMATION_INVALID)
+✓ place_order (valid) -> ORD-F8F670F2 PLACED
+✓ track_order -> ORD-F8F670F2 status=PLACED
+✓ cancel_order -> ORD-F8F670F2 status=CANCELLED
+✓ allergen trap (R047 D1154 Peanut Chikki) -> blocked (ALLERGEN_CONFLICT)
+
+ALL LIVE VERIFICATION CHECKS PASSED!
 ```
 
 ### Allergen Data Policy
