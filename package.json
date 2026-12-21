@@ -1,0 +1,19 @@
+{
+  "name": "twiggy-genie",
+  "private": true,
+  "version": "0.1.0",
+  "workspaces": [
+    "apps/server"
+  ],
+  "scripts": {
+    "dev": "npm --workspace apps/server run dev",
+    "build": "npm --workspace apps/server run build",
+    "start": "npm --workspace apps/server run start",
+    "db:migrate": "npm --workspace apps/server run db:migrate",
+    "db:seed": "npm --workspace apps/server run db:seed",
+    "test": "npm --workspace apps/server run test"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
