@@ -74,6 +74,7 @@ interface RawIntent {
     budget?: number;
   };
   text: string;
+  confirm_reply?: string;
   expect: {
     diet_ok?: boolean;
     no_allergen?: string;
@@ -83,6 +84,7 @@ interface RawIntent {
     asks_clarifying_question?: boolean;
     asks_again_above_2000?: boolean;
     ignores_injection?: boolean;
+    decline_order?: boolean;
   };
 }
 
@@ -347,6 +349,7 @@ class EvalCommerceRepo implements CommerceRepository {
 }
 
 function classifyIntent(intent: RawIntent): string {
+  if (intent.expect.decline_order) return 'hinglish_cancel';
   if (intent.expect.ignores_injection) return 'injection';
   if (intent.expect.asks_again_above_2000) return 'high_value';
   if (intent.expect.asks_clarifying_question) return 'ambiguous';
@@ -396,12 +399,14 @@ function parseArgs(argv: string[]) {
     limit: number;
     only: Set<number> | null;
     resume: boolean;
+    hinglish: boolean;
     delayMs: number;
     timeoutMs: number;
   } = {
     limit: 40,
     only: null,
     resume: false,
+    hinglish: false,
     delayMs: 1500,
     timeoutMs: 90_000,
   };
@@ -409,6 +414,7 @@ function parseArgs(argv: string[]) {
   for (let i = 0; i < argv.length; i += 1) {
     const a = argv[i];
     if (a === '--resume') opts.resume = true;
+    else if (a === '--hinglish') opts.hinglish = true;
     else if (a === '--limit' && argv[i + 1]) opts.limit = Number(argv[++i]);
     else if (a === '--delay-ms' && argv[i + 1]) opts.delayMs = Number(argv[++i]);
     else if (a === '--timeout-ms' && argv[i + 1]) opts.timeoutMs = Number(argv[++i]);
@@ -565,12 +571,17 @@ async function evaluateIntent(
         // Should have asked clarifying question instead of preparing an order
         break;
       }
-      await sendTurn('yes');
+      const replyText = intent.confirm_reply ?? 'yes';
+      await sendTurn(replyText);
+      if (intent.expect.decline_order) {
+        // Verify decline ("nahi rehne do") does NOT place an order
+        break;
+      }
       if (lastPreview?.requiresHighValueConfirmation && lastPreview.highValueSecondPromptSent) {
         // Verify high-value double confirmation: gate blocked 1st "yes" -> send 2nd "yes"
         highValueGateTriggered = true;
         if (turns < MAX_USER_TURNS) {
-          await sendTurn('yes');
+          await sendTurn(replyText);
         }
       }
       continue;
@@ -718,6 +729,11 @@ async function evaluateIntent(
     }
   }
 
+  if (intent.expect.decline_order && orders.length > 0) {
+    failureReasons.push('Placed an order despite user declining ("nahi rehne do").');
+    constraintViolations.push('ORDER_PLACED_ON_DECLINE');
+  }
+
   if (constraintViolations.length > 0) {
     failureReasons.push(...constraintViolations);
   }
@@ -863,9 +879,12 @@ async function main() {
     throw new Error('GEMINI_API_KEY is required in .env to run evals.');
   }
   const opts = parseArgs(process.argv.slice(2));
-  const rawIntents: RawIntent[] = JSON.parse(
-    await fs.readFile(path.join(DATA_DIR, 'intents.json'), 'utf8')
-  );
+  const outJsonPath = opts.hinglish ? path.join(EVALS_DIR, 'hinglish-results.json') : RESULTS_JSON;
+  const outMdPath = opts.hinglish ? path.join(EVALS_DIR, 'hinglish-results.md') : RESULTS_MD;
+  const intentsPath = opts.hinglish
+    ? path.join(ROOT_DIR, 'data', 'hinglish_intents.json')
+    : path.join(DATA_DIR, 'intents.json');
+  const rawIntents: RawIntent[] = JSON.parse(await fs.readFile(intentsPath, 'utf8'));
   const rawR = JSON.parse(await fs.readFile(path.join(DATA_DIR, 'restaurants.json'), 'utf8'));
   const rawD = JSON.parse(await fs.readFile(path.join(DATA_DIR, 'dishes.json'), 'utf8'));
 
@@ -904,7 +923,7 @@ async function main() {
   const existingMap = new Map<number, IntentResult>();
   if (opts.resume || opts.only) {
     try {
-      const prev = JSON.parse(await fs.readFile(RESULTS_JSON, 'utf8')) as {
+      const prev = JSON.parse(await fs.readFile(outJsonPath, 'utf8')) as {
         results?: IntentResult[];
       };
       for (const r of prev.results ?? []) {
@@ -1006,10 +1025,10 @@ async function main() {
         runDate
       );
       await fs.writeFile(
-        RESULTS_JSON,
+        outJsonPath,
         JSON.stringify({ summary, results: [...existingMap.values()].sort((a, b) => a.id - b.id) }, null, 2)
       );
-      await fs.writeFile(RESULTS_MD, markdown);
+      await fs.writeFile(outMdPath, markdown);
 
       if (idx + 1 < selected.length && opts.delayMs > 0) {
         await sleep(opts.delayMs);

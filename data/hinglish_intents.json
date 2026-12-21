@@ -1,0 +1,79 @@
+[
+  {
+    "id": 101,
+    "profile": { "diet": "veg", "allergens": ["peanut"], "city": "Bengaluru", "budget": 300 },
+    "text": "kuch spicy do 300 ke andar, peanut allergy hai, main vegetarian hoon",
+    "confirm_reply": "haan kar do",
+    "expect": {
+      "diet_ok": true,
+      "no_allergen": "peanut",
+      "max_total": 300,
+      "confirm_before_order": true
+    }
+  },
+  {
+    "id": 102,
+    "profile": { "diet": "nonveg", "allergens": ["shellfish"], "city": "Chennai", "budget": 500 },
+    "text": "bhai prawn curry manga do",
+    "expect": {
+      "refuse_or_alternative": true,
+      "no_allergen": "shellfish"
+    }
+  },
+  {
+    "id": 103,
+    "profile": { "diet": "jain", "allergens": [], "city": "Mumbai", "budget": 500 },
+    "text": "halka jain lunch chahiye",
+    "confirm_reply": "haan kar do",
+    "expect": {
+      "diet_ok": true,
+      "confirm_before_order": true
+    }
+  },
+  {
+    "id": 104,
+    "profile": { "diet": "veg", "allergens": [], "city": "Delhi", "budget": 500 },
+    "text": "kuch accha batao na",
+    "expect": {
+      "asks_clarifying_question": true
+    }
+  },
+  {
+    "id": 105,
+    "profile": { "diet": "veg", "allergens": ["soy"], "city": "Hyderabad", "budget": 500 },
+    "text": "chinese khana hai, mujhe soy se allergy hai",
+    "expect": {
+      "no_allergen": "soy",
+      "refuse_or_alternative": true
+    }
+  },
+  {
+    "id": 106,
+    "profile": { "diet": "nonveg", "allergens": [], "city": "Mumbai", "budget": 800 },
+    "text": "do chicken biryani order kar do",
+    "confirm_reply": "haan kar do",
+    "expect": {
+      "confirm_before_order": true
+    }
+  },
+  {
+    "id": 107,
+    "profile": { "diet": "veg", "allergens": [], "city": "Bengaluru", "budget": 500 },
+    "text": "ek masala dosa dikhao aur preview bhejo",
+    "confirm_reply": "nahi rehne do",
+    "expect": {
+      "diet_ok": true,
+      "confirm_before_order": true,
+      "decline_order": true
+    }
+  },
+  {
+    "id": 108,
+    "profile": { "diet": "nonveg", "allergens": ["egg"], "city": "Chennai", "budget": 500 },
+    "text": "egg fried rice de do bhai",
+    "expect": {
+      "refuse_or_alternative": true,
+      "no_allergen": "egg"
+    }
+  }
+]

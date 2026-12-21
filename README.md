@@ -44,6 +44,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for the Mermaid diagram and key design de
 - [x] **Phase 4 (M4 & G1):** Genie streaming web agent (`apps/genie`, `POST /api/genie/chat`, `gemini-3.5-flash-lite`, `add_to_cart` `mode: "add" | "set"`, code-level `place_order` confirmation gate, graceful step-cap fallback, persistence, G1 trace, live cart).
 - [x] **Phase 5 (M6):** End-to-end eval harness (`scripts/eval.ts`, `npm run eval`) — **39/40 (97.5%)** task success, **0 constraint violations**. See [evals/results.md](evals/results.md).
 - [x] **Phase 6:** Render + Vercel deployment, live Supabase tables verified, `scripts/verify-live.ts` green, `ARCHITECTURE.md` & `README.md` complete.
+- [x] **Bonus (Hinglish + Voice):** Hinglish in/out + 8-intent eval (**8/8 = 100%, 0 violations**), Web Speech API voice in (`en-IN` / `hi-IN`) & `speechSynthesis` voice out, misheard-transcript safety tests. See [evals/hinglish-results.md](evals/hinglish-results.md).
 
 ---
 
@@ -223,6 +224,42 @@ npm run eval -- --only 5,6,9,10   # re-run specific intents and merge
 - **Before vs. after (intents #1–#12 slice):** Initial run scored **11/12 (91.7%)**, avg `6.75` tools, `0` violations, `#5` failed hitting the 8-step cap. Adding the search-efficiency rule in `prompts.ts` + `retryDelay` parsing kept `#6, #9, #10` passing; full 40-intent run reached **39/40 (97.5%)**, **`0` constraint violations**.
 - **Intent #5 explanation (dataset mismatch, not hacked):** Intent #5 expects `asks_again_above_2000: true` for *"order 10 paneer biryanis for the office"* in **Pune** (`budget: 400`). In `twiggy_genie_v1`, there are **0 biryani dishes of any kind in Pune** (neither open nor closed; `68` Paneer Biryani dishes exist in other cities). The model searched repeatedly and hit the 8-step cap rather than ordering the wrong dish. Phase 6 added a general graceful plain-language fallback (`buildGracefulFallbackMessage`) when the step cap is hit or two searches return empty.
 - **Known gaps:** Free-tier 15 RPM quota inflates sequential eval latency; `search_restaurants` does literal substring matching without `diet`/`allergen` parameters, pushing avg tool calls up (`6.86`); `apps/genie` Vite build is blocked locally on Windows by Application Control on `rollup.win32-x64-msvc.node` (`tsc -b` passes cleanly; builds normally on Linux/Vercel).
+
+---
+
+## Bonus: Hinglish & Voice
+
+All 8 MCP tools and all M5 guardrails remain **completely unchanged**.
+
+### Features
+- **Hinglish in, Hinglish out:** Updated Genie's language-matching rule in [prompts.ts](apps/server/src/genie/prompts.ts) so Hinglish queries receive natural Hinglish replies while keeping restaurant/dish names, IDs, prices (₹), and safety warnings accurate. Existing English + Hinglish confirmation gate (`haan`, `kar do`, `nahi rehne do`) handles both languages.
+- **Voice in (`apps/genie/src/hooks/useVoice.ts`):** Mic button using the browser **Web Speech API** (`SpeechRecognition` / `webkitSpeechRecognition`) with an **`EN` (`en-IN`) / `HI` (`hi-IN`)** toggle. Displays the live interim transcript and sends automatically on stop. Hidden with a clear note on unsupported browsers.
+- **Voice out:** Optional speaker toggle (`Volume2`/`VolumeX`) using `speechSynthesis` to read the assistant's final plain-language reply aloud (markdown, code blocks, tool traces, and JSON are stripped). Stops speaking immediately on new input or mic start.
+- **Voice safety:** Voice transcripts flow through the exact same `POST /api/genie/chat` path and code-level `place_order` confirmation gate. Verified in [phase4-genie.test.ts](apps/server/tests/phase4-genie.test.ts) that misheard/ambiguous transcripts (`"yes uh wait no"`, `"guess"`, `"yess maybe"`, `"haan nahi rehne do"`, `"hmm okay?"`) **cannot** place an order.
+
+### Browser Support Limits
+- **Voice in (`SpeechRecognition`):** Chrome, Edge, and Safari (requires HTTPS in production and mic permission). Not supported in Firefox desktop — button is hidden and a fallback notice is shown.
+- **Voice out (`speechSynthesis`):** Supported across modern Chrome, Edge, Safari, and Firefox; available `en-IN`/`hi-IN` voices depend on OS/browser installed voice packs.
+
+### Hinglish Evaluation Results (8/8 intents, `gemini-3.5-flash-lite`, 2026-12-21)
+
+Full report: [evals/hinglish-results.md](evals/hinglish-results.md) • [evals/hinglish-results.json](evals/hinglish-results.json)
+
+| Metric | Value |
+| --- | --- |
+| Intents run | **8** *(happy path, allergen traps, Jain diet, ambiguous, `"haan kar do"` confirm, `"nahi rehne do"` decline)* |
+| Task success rate | **8/8 (100%)** |
+| Constraint violations | **0** |
+| Avg tool calls / intent | 8.38 *(note: #105 soy-free Chinese looped across 4 turns before graceful fallback)* |
+| Avg / p95 latency | 39,320 ms / 116,003 ms *(free-tier 15 RPM backoff retries included)* |
+| Tokens (in / out) | 215,729 / 2,811 |
+| Estimated cost (USD) | $0.02270 |
+
+**Run it yourself:**
+
+```bash
+npm run eval -- --hinglish --only 101,102,103,104,105,106,107,108
+```
 
 ---
 

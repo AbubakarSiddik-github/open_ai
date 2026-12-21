@@ -4,13 +4,18 @@ import {
   CheckCircle2,
   Menu,
   MessageSquarePlus,
+  Mic,
+  MicOff,
   Send,
   ShieldCheck,
   ShoppingBag,
   Sparkles,
   User,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useVoice } from './hooks/useVoice';
 import {
   cancelOrder,
   clearCart,
@@ -42,9 +47,9 @@ import type {
 
 const STARTER_PROMPTS = [
   "Order something spicy under ₹300 that arrives in 30 minutes, no peanuts, I'm vegetarian",
-  'Get me a light Jain lunch',
+  'Kuch spicy do 300 ke andar, peanut allergy hai, main vegetarian hoon',
+  'Halka jain lunch chahiye',
   'Something nice',
-  'Make it two',
 ];
 
 export default function App() {
@@ -72,6 +77,11 @@ export default function App() {
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const activeStreamRef = useRef<AbortController | null>(null);
+  const sendMessageRef = useRef<(text: string) => Promise<void>>(async () => {});
+
+  const voice = useVoice((transcript) => {
+    void sendMessageRef.current(transcript);
+  });
 
   const hydrateUserData = async () => {
     const [convList, cartData, orderList] = await Promise.all([
@@ -162,6 +172,7 @@ export default function App() {
     const text = rawText.trim();
     if (!text || sending) return;
 
+    voice.stopSpeaking();
     setChatError('');
     setInput('');
     setSending(true);
@@ -238,6 +249,7 @@ export default function App() {
             void listConversations().then(setConversations);
             void fetchCart().then(setCart);
             void fetchOrders().then(setOrders);
+            voice.speak(event.content);
           } else if (event.type === 'error') {
             setActiveTool(null);
             setChatError(event.message);
@@ -277,6 +289,7 @@ export default function App() {
     e.preventDefault();
     void sendMessage(input);
   };
+  sendMessageRef.current = sendMessage;
 
   const handleUpdateQty = async (dishId: string, qty: number) => {
     const updated = await updateCartItemQty(dishId, qty);
@@ -527,25 +540,96 @@ export default function App() {
           {/* Input Composer */}
           <form
             onSubmit={handleSubmit}
-            className="shrink-0 border-t border-stone-200 bg-white p-3 sm:p-4"
+            className="shrink-0 border-t border-stone-200 bg-white p-3 sm:p-4 space-y-2"
           >
-            <div className="max-w-2xl mx-auto flex gap-2">
+            {voice.listening && (
+              <div className="max-w-2xl mx-auto flex items-center gap-2 text-xs text-orange-700 bg-orange-50 border border-orange-200 rounded-xl px-3 py-1.5">
+                <span className="h-2 w-2 rounded-full bg-red-500 animate-pulse" />
+                <span className="font-medium">Listening ({voice.voiceLang}):</span>
+                <span className="truncate italic">
+                  {voice.interimTranscript || 'Speak now, tap mic again to send...'}
+                </span>
+              </div>
+            )}
+            {voice.voiceError && (
+              <div className="max-w-2xl mx-auto text-xs text-red-600 px-1">{voice.voiceError}</div>
+            )}
+
+            <div className="max-w-2xl mx-auto flex items-center gap-2">
+              {voice.recognitionSupported && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      voice.setVoiceLang(voice.voiceLang === 'en-IN' ? 'hi-IN' : 'en-IN')
+                    }
+                    title="Switch voice recognition language (en-IN / hi-IN)"
+                    className="px-2 py-2.5 rounded-xl border border-stone-200 bg-stone-50 hover:bg-stone-100 text-[11px] font-semibold text-stone-700 shrink-0"
+                  >
+                    {voice.voiceLang === 'en-IN' ? 'EN' : 'HI'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={sending}
+                    onClick={voice.toggleListening}
+                    title={voice.listening ? 'Stop & send voice message' : 'Start voice input'}
+                    className={`p-2.5 rounded-xl border transition shrink-0 disabled:opacity-50 ${
+                      voice.listening
+                        ? 'bg-red-600 text-white border-red-600 animate-pulse'
+                        : 'bg-stone-50 text-stone-700 border-stone-200 hover:bg-stone-100'
+                    }`}
+                  >
+                    {voice.listening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+                  </button>
+                </>
+              )}
+
               <input
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
-                placeholder='Ask Genie... e.g. "spicy veg under ₹300 in 30 mins" or "make it two"'
+                placeholder='Ask Genie in English or Hinglish... e.g. "kuch spicy do 300 ke andar"'
                 disabled={sending}
-                className="flex-1 rounded-xl border border-stone-300 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-orange-500 disabled:bg-stone-100"
+                className="flex-1 rounded-xl border border-stone-300 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-orange-500 disabled:bg-stone-100 min-w-0"
               />
+
+              {voice.synthesisSupported && (
+                <button
+                  type="button"
+                  onClick={voice.toggleSpeakReplies}
+                  title={
+                    voice.speakReplies
+                      ? 'Mute spoken replies'
+                      : 'Read Genie replies aloud (skips tool traces & JSON)'
+                  }
+                  className={`p-2.5 rounded-xl border transition shrink-0 ${
+                    voice.speakReplies
+                      ? 'bg-orange-50 text-orange-700 border-orange-300'
+                      : 'bg-stone-50 text-stone-500 border-stone-200 hover:bg-stone-100'
+                  }`}
+                >
+                  {voice.speakReplies ? (
+                    <Volume2 className="h-4 w-4" />
+                  ) : (
+                    <VolumeX className="h-4 w-4" />
+                  )}
+                </button>
+              )}
+
               <button
                 type="submit"
                 disabled={sending || !input.trim()}
-                className="px-4 py-2.5 rounded-xl bg-orange-600 hover:bg-orange-700 text-white text-sm font-semibold inline-flex items-center gap-1.5 disabled:opacity-50"
+                className="px-4 py-2.5 rounded-xl bg-orange-600 hover:bg-orange-700 text-white text-sm font-semibold inline-flex items-center gap-1.5 disabled:opacity-50 shrink-0"
               >
                 <Send className="h-4 w-4" />
                 <span className="hidden sm:inline">Send</span>
               </button>
             </div>
+
+            {!voice.recognitionSupported && (
+              <p className="max-w-2xl mx-auto text-[11px] text-stone-400 px-1">
+                Voice input is unavailable in this browser (requires Web Speech API in Chrome, Edge, or Safari).
+              </p>
+            )}
           </form>
         </main>
 

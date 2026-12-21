@@ -874,4 +874,103 @@ describe('Phase 4 — Genie agent code-level gate & persistence', () => {
       await new Promise<void>((r) => server.close(() => r()));
     }
   });
+
+  it('blocks misheard or ambiguous voice transcripts from placing an order', async () => {
+    const misheardTranscripts = [
+      'yes uh wait no',
+      'guess',
+      'yess maybe',
+      'haan nahi rehne do',
+      'nahi rehne do',
+      'hmm okay?',
+      'yes but change to dosa',
+      'order mat karo',
+      'karna hai kya?',
+    ];
+    for (const t of misheardTranscripts) {
+      assert.equal(
+        isAffirmativeConfirmation(t),
+        false,
+        `Misheard/ambiguous voice transcript MUST NOT confirm order: "${t}"`
+      );
+    }
+
+    // End-to-end gate check with a real preview in place: voice transcript "yes uh wait no" must be blocked!
+    const authRepo = new FakeAuthRepo();
+    const commerceRepo = new FakeCommerceRepo();
+    const genieRepo = new InMemoryGenieRepository();
+    const logger = new InMemoryGuardrailLogger();
+
+    const ctx = createServerContext({
+      authRepo,
+      commerceRepo,
+      genieRepo,
+      guardrailLogger: logger,
+      orderStepSeconds: 60,
+    });
+    const server = ctx.app.listen(0);
+    await new Promise<void>((r) => server.once('listening', r));
+    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+
+    try {
+      const tokRes = await fetch(`${base}/api/eval/token`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ diet: 'veg', allergens: [], city: 'Bengaluru', budget: 500 }),
+      });
+      const { token } = (await tokRes.json()) as { token: string };
+      const user = (await authRepo.findUserByToken(token))!;
+      const conv = await genieRepo.createConversation(user.id, 'Voice safety');
+
+      await runGenieTurn({
+        user,
+        bearerToken: token,
+        conversationId: conv.id,
+        userMessage: 'ek masala dosa dikhao',
+        mcpUrl: `${base}/mcp`,
+        modelOverride: makeMultiToolThenTextModel(
+          [
+            { toolName: 'add_to_cart', input: { restaurantId: 'R001', dishId: 'D0001', quantity: 1 } },
+            { toolName: 'preview_order', input: {} },
+          ],
+          'Preview ready — haan kar do?'
+        ),
+        genieRepo,
+        commerceService: ctx.commerceService,
+        guardrailLogger: logger,
+        onEvent: () => undefined,
+      });
+
+      const saved = await genieRepo.getConversation(user.id, conv.id);
+      const confId = saved!.pendingPreview!.confirmationId;
+
+      const events: GenieStreamEvent[] = [];
+      await runGenieTurn({
+        user,
+        bearerToken: token,
+        conversationId: conv.id,
+        userMessage: 'haan nahi rehne do',
+        mcpUrl: `${base}/mcp`,
+        modelOverride: makeToolCallThenTextModel(
+          'place_order',
+          { confirmationId: confId },
+          'Blocked.'
+        ),
+        genieRepo,
+        commerceService: ctx.commerceService,
+        guardrailLogger: logger,
+        onEvent: (e) => events.push(e),
+      });
+
+      const placeTrace = events.find((e) => e.type === 'tool_result');
+      assert.equal(placeTrace?.type, 'tool_result');
+      assert.equal(placeTrace.trace.isError, true);
+      assert.equal(placeTrace.trace.errorCode, 'USER_CONFIRMATION_REQUIRED');
+      assert.equal(placeTrace.trace.blockedByGate, true);
+      assert.equal((await ctx.commerceService.listOrders(user)).length, 0);
+    } finally {
+      ctx.simulator.stopAll();
+      await new Promise<void>((r) => server.close(() => r()));
+    }
+  });
 });
