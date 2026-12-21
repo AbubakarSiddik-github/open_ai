@@ -5,8 +5,7 @@ AI-ready food delivery backend, remote MCP server (`/mcp`), and Genie ordering a
 ## Status
 
 - [x] **Phase 0:** Dataset inspected, Supabase Postgres schema, seed script, Express server scaffold, `POST /api/eval/token`, unit tests.
-- [ ] **Phase 1–2:** Auth (signup/login/logout), user profile, per-user isolation tests.
-- [ ] **Phase 3:** Commerce API (search, ETA, menus, cart, preview/place/track/cancel, lifecycle simulator).
+- [x] **Phase 1 (M1 & M2):** Auth (`signup`/`login`/`logout`), profile (`GET`/`PATCH`), per-user isolation, Commerce API (filters, Haversine ETA, menus, cart, confirmation flow, closed-restaurant blocking, timer-based order lifecycle simulator + SSE stream).
 - [ ] **Phase 4:** Code-level guardrails (allergens, diet, ₹2,000 gate, confirmation integrity, prompt-injection defense).
 - [ ] **Phase 5:** Remote Streamable HTTP MCP server at `/mcp`.
 - [ ] **Phase 6:** Genie streaming web agent (React + Vite + Tailwind + Vercel AI SDK).

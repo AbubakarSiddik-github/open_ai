@@ -41,3 +41,21 @@ export function createRequireAuth(authRepo: AuthRepository) {
     }
   };
 }
+
+export function createOptionalAuth(authRepo: AuthRepository) {
+  return async (req: Request, _res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const token = extractBearerToken(req.headers.authorization);
+      if (token) {
+        const user = await authRepo.findUserByToken(token);
+        if (user) {
+          req.user = user;
+          req.bearerToken = token;
+        }
+      }
+      next();
+    } catch (err) {
+      next(err);
+    }
+  };
+}

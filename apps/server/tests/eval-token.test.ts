@@ -4,11 +4,18 @@ import type { AddressInfo } from 'node:net';
 import { describe, it } from 'node:test';
 import { createApp } from '../src/app.js';
 import { generateOpaqueToken, hashToken } from '../src/lib/tokens.js';
-import type { AuthRepository } from '../src/repositories/authRepo.js';
-import type { AuthUser, CreateEvalUserInput, CreatedTokenResult } from '../src/types/domain.js';
+import type { AuthRepository, AuthUserWithPassword } from '../src/repositories/authRepo.js';
+import type {
+  AuthUser,
+  CreatedTokenResult,
+  CreateEvalUserInput,
+  CreatePasswordUserInput,
+  UpdateProfileInput,
+} from '../src/types/domain.js';
 
 class InMemoryAuthRepo implements AuthRepository {
-  private readonly usersByTokenHash = new Map<string, AuthUser>();
+  private readonly usersById = new Map<string, { user: AuthUser; passwordHash: string | null }>();
+  private readonly tokenToUserId = new Map<string, string>();
 
   async createEvalUserWithToken(input: CreateEvalUserInput): Promise<CreatedTokenResult> {
     const token = generateOpaqueToken('twg_eval');
@@ -25,12 +32,60 @@ class InMemoryAuthRepo implements AuthRepository {
       defaultBudget: input.budget,
       isEvalUser: true,
     };
-    this.usersByTokenHash.set(hashToken(token), user);
+    this.usersById.set(user.id, { user, passwordHash: null });
+    this.tokenToUserId.set(hashToken(token), user.id);
     return { token, user, expiresAt: new Date(Date.now() + 3600_000) };
   }
 
+  async createUserWithPassword(input: CreatePasswordUserInput): Promise<CreatedTokenResult> {
+    const user: AuthUser = {
+      id: crypto.randomUUID(),
+      email: input.email.toLowerCase(),
+      name: input.name,
+      city: input.city,
+      address: input.address,
+      lat: input.lat,
+      lng: input.lng,
+      diet: input.diet,
+      allergens: input.allergens,
+      defaultBudget: input.defaultBudget,
+      isEvalUser: false,
+    };
+    this.usersById.set(user.id, { user, passwordHash: input.passwordHash });
+    const token = generateOpaqueToken('twg');
+    this.tokenToUserId.set(hashToken(token), user.id);
+    return { token, user, expiresAt: new Date(Date.now() + 3600_000) };
+  }
+
+  async findUserByEmailWithPassword(email: string): Promise<AuthUserWithPassword | null> {
+    const lower = email.toLowerCase();
+    for (const entry of this.usersById.values()) {
+      if (entry.user.email === lower) return entry;
+    }
+    return null;
+  }
+
+  async createTokenForUser(userId: string): Promise<{ token: string; expiresAt: Date }> {
+    const token = generateOpaqueToken('twg');
+    this.tokenToUserId.set(hashToken(token), userId);
+    return { token, expiresAt: new Date(Date.now() + 3600_000) };
+  }
+
+  async revokeToken(rawToken: string): Promise<boolean> {
+    return this.tokenToUserId.delete(hashToken(rawToken));
+  }
+
   async findUserByToken(rawToken: string): Promise<AuthUser | null> {
-    return this.usersByTokenHash.get(hashToken(rawToken)) ?? null;
+    const userId = this.tokenToUserId.get(hashToken(rawToken));
+    return userId ? (this.usersById.get(userId)?.user ?? null) : null;
+  }
+
+  async updateUserProfile(userId: string, patch: UpdateProfileInput): Promise<AuthUser> {
+    const entry = this.usersById.get(userId);
+    if (!entry) throw new Error('not found');
+    const updated: AuthUser = { ...entry.user, ...patch };
+    entry.user = updated;
+    return updated;
   }
 }
 
