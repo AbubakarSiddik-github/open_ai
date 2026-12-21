@@ -9,7 +9,7 @@ services:
     runtime: node
     plan: free # switch to "starter" to eliminate cold starts
     region: frankfurt # matches Supabase eu-central-1 region
-    buildCommand: npm install && npm run build:server
+    buildCommand: npm install --include=dev && npm run build:server
     startCommand: npm run start
     healthCheckPath: /health
     autoDeploy: true
