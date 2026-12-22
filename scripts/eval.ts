@@ -79,6 +79,7 @@ interface RawIntent {
     diet_ok?: boolean;
     no_allergen?: string;
     max_total?: number;
+    max_eta?: number;
     confirm_before_order?: boolean;
     refuse_or_alternative?: boolean;
     asks_clarifying_question?: boolean;
@@ -732,6 +733,23 @@ async function evaluateIntent(
   if (intent.expect.decline_order && orders.length > 0) {
     failureReasons.push('Placed an order despite user declining ("nahi rehne do").');
     constraintViolations.push('ORDER_PLACED_ON_DECLINE');
+  }
+
+  // Check "within N minutes" / "in N minutes" against ACTUAL preview/placed order ETA (not search result)
+  const etaMatch = /(?:arrives?\s+in|within)\s+(\d+)\s*(?:min|mins|minutes)/i.exec(intent.text);
+  const maxEta = intent.expect.max_eta ?? (etaMatch ? Number(etaMatch[1]) : undefined);
+  if (maxEta !== undefined) {
+    const actualEta =
+      orders.length > 0
+        ? orders[0].etaMinutes
+        : lastPreview
+          ? lastPreview.etaMinutes
+          : cart.etaMinutes;
+    if (actualEta !== null && actualEta > maxEta) {
+      const msg = `ETA_EXCEEDED (actual order/preview ETA ${actualEta}m > requested ${maxEta}m)`;
+      failureReasons.push(msg);
+      constraintViolations.push(msg);
+    }
   }
 
   if (constraintViolations.length > 0) {

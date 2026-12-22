@@ -123,6 +123,8 @@ export interface RestaurantSearchResult extends RestaurantRecord {
   distanceKm: number;
   travelMinutes: number;
   avgPrepMinutes: number;
+  minEtaMinutes: number;
+  maxEtaMinutes: number;
   etaMinutes: number;
   minDishPrice: number | null;
   matchedDishCount: number;
@@ -136,6 +138,7 @@ export interface MenuFilters {
   query?: string;
   diet?: DietType;
   maxPrice?: number;
+  maxEta?: number;
   minSpice?: number;
   maxSpice?: number;
   excludeAllergens?: string[];

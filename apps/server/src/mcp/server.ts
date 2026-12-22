@@ -47,6 +47,8 @@ const restaurantSummarySchema = z.object({
   priceBand: z.number(),
   distanceKm: z.number(),
   travelMinutes: z.number(),
+  minEtaMinutes: z.number(),
+  maxEtaMinutes: z.number(),
   etaMinutes: z.number(),
   minDishPrice: z.number().nullable(),
   matchedDishCount: z.number(),
@@ -266,6 +268,8 @@ export function createTwiggyMcpServer(ctx: McpServerContext): McpServer {
             priceBand: r.priceBand,
             distanceKm: r.distanceKm,
             travelMinutes: r.travelMinutes,
+            minEtaMinutes: r.minEtaMinutes,
+            maxEtaMinutes: r.maxEtaMinutes,
             etaMinutes: r.etaMinutes,
             minDishPrice: r.minDishPrice,
             matchedDishCount: r.matchedDishCount,
@@ -283,10 +287,13 @@ export function createTwiggyMcpServer(ctx: McpServerContext): McpServer {
         return formatSuccess('search_restaurants', payload, ctx, (safe) => {
           const topNames = safe.restaurants
             .slice(0, 5)
-            .map(
-              (r) =>
-                `${r.id} ${r.data.name} (${r.rating}★, ${r.etaMinutes}m${r.closed ? ', CLOSED' : ''}${r.safeForUser ? '' : ', BLOCKED'})`
-            )
+            .map((r) => {
+              const etaLabel =
+                r.minEtaMinutes === r.maxEtaMinutes
+                  ? `${r.minEtaMinutes}m`
+                  : `${r.minEtaMinutes}–${r.maxEtaMinutes}m`;
+              return `${r.id} ${r.data.name} (${r.rating}★, ETA ${etaLabel}${r.closed ? ', CLOSED' : ''}${r.safeForUser ? '' : ', BLOCKED'})`;
+            })
             .join('; ');
           return safe.count === 0
             ? `No restaurants found in ${effectiveCity} matching your filters.`
@@ -304,7 +311,7 @@ export function createTwiggyMcpServer(ctx: McpServerContext): McpServer {
     {
       title: 'Get Restaurant Menu',
       description:
-        'Fetch a restaurant menu with optional filters (veg, spice, maxPrice). Marks safeForUser and blockedReason on every dish.',
+        'Fetch a restaurant menu with optional filters (veg, spice, maxPrice, maxEtaMinutes). Returns exact per-dish etaMinutes, safeForUser, and blockedReason.',
       inputSchema: {
         restaurantId: z.string().min(1).describe('Restaurant ID, e.g. R001'),
         veg: z.boolean().optional().describe('If true, return vegetarian dishes only'),
@@ -313,6 +320,7 @@ export function createTwiggyMcpServer(ctx: McpServerContext): McpServer {
           .optional()
           .describe("Optional spice filter: integer 0-5 (spiceLevel >= value) or 'mild' (<=2), 'medium' (2-3), 'spicy' (>=4)"),
         maxPrice: z.number().int().positive().optional().describe('Maximum dish price in INR'),
+        maxEtaMinutes: z.number().int().positive().optional().describe('Maximum per-dish delivery ETA in minutes (uses same formula as cart/preview)'),
       },
       outputSchema: {
         restaurant: z.object({
@@ -367,6 +375,7 @@ export function createTwiggyMcpServer(ctx: McpServerContext): McpServer {
             minSpice: spice.minSpice,
             maxSpice: spice.maxSpice,
             maxPrice: args.maxPrice,
+            maxEta: args.maxEtaMinutes,
           },
           user
         );
@@ -413,7 +422,7 @@ export function createTwiggyMcpServer(ctx: McpServerContext): McpServer {
             .slice(0, 5)
             .map(
               (d) =>
-                `${d.id} ${d.data.name} (₹${d.price}, ${d.vegType}, spice ${d.spiceLevel}${d.safeForUser ? '' : ', BLOCKED'})`
+                `${d.id} ${d.data.name} (₹${d.price}, ${d.vegType}, spice ${d.spiceLevel}, ETA ${d.etaMinutes}m${d.safeForUser ? '' : ', BLOCKED'})`
             )
             .join('; ');
           return `${safe.restaurant.data.name} (${safe.restaurant.isOpen ? 'OPEN' : 'CLOSED'}): ${safe.count} dish(es).${sample ? ' ' + sample : ''}`;

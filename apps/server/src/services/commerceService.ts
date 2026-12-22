@@ -8,7 +8,7 @@ import {
 import { normalizeAllergens } from '../lib/allergens.js';
 import { isDishAllowedForDiet } from '../lib/diet.js';
 import { AppError, isAppError } from '../lib/errors.js';
-import { estimateEtaMinutes, estimateTravelMinutes, haversineKm } from '../lib/geo.js';
+import { computeCartEta, computeDeliveryEta } from '../lib/geo.js';
 import { computeBill, computeCartHash } from '../lib/pricing.js';
 import type { ActiveCartSnapshot, CommerceRepository } from '../repositories/commerceRepo.js';
 import type {
@@ -67,18 +67,21 @@ function formatCartView(snapshot: ActiveCartSnapshot, user: AuthUser): CartView 
   let etaMinutes: number | null = null;
 
   if (snapshot.restaurant) {
-    const distanceKm = haversineKm(
-      user.lat,
-      user.lng,
-      snapshot.restaurant.lat,
-      snapshot.restaurant.lng
-    );
-    const travelMinutes = estimateTravelMinutes(distanceKm);
-    restaurantWithGeo = { ...snapshot.restaurant, distanceKm, travelMinutes };
+    const geo = computeCartEta({
+      userLat: user.lat,
+      userLng: user.lng,
+      restaurantLat: snapshot.restaurant.lat,
+      restaurantLng: snapshot.restaurant.lng,
+      items: snapshot.items,
+    });
+    restaurantWithGeo = {
+      ...snapshot.restaurant,
+      distanceKm: geo.distanceKm,
+      travelMinutes: geo.travelMinutes,
+    };
 
     if (snapshot.items.length > 0) {
-      const maxPrep = Math.max(...snapshot.items.map((i) => i.prepMinutes));
-      etaMinutes = maxPrep + travelMinutes;
+      etaMinutes = geo.etaMinutes;
     }
   }
 
@@ -176,8 +179,6 @@ export class CommerceService {
 
     const results: RestaurantSearchResult[] = [];
     for (const r of candidateRestaurants) {
-      const distanceKm = haversineKm(location.lat, location.lng, r.lat, r.lng);
-      const travelMinutes = estimateTravelMinutes(distanceKm);
       const restaurantDishes = dishesByRestaurant.get(r.id) ?? [];
 
       const restaurantMatchesQuery = Boolean(
@@ -187,7 +188,7 @@ export class CommerceService {
             r.description.toLowerCase().includes(queryFilter))
       );
 
-      const matchedDishes = restaurantDishes.filter((d) =>
+      let matchedDishes = restaurantDishes.filter((d) =>
         dishMatchesFilters(
           d,
           {
@@ -208,16 +209,63 @@ export class CommerceService {
         }
       }
 
-      const poolForPrep = matchedDishes.length > 0 ? matchedDishes : restaurantDishes;
+      // Single source of truth: compute exact dish-level ETA via computeDeliveryEta().
+      // Restaurant-level search ETA = minEtaMinutes (fastest matching dish), so any restaurant
+      // shown at <= N min is guaranteed to have at least one matching dish with real ETA <= N min.
+      const basePool = matchedDishes.length > 0 ? matchedDishes : restaurantDishes;
+      const withEtas = basePool.map((d) => ({
+        dish: d,
+        eta: computeDeliveryEta({
+          userLat: location.lat,
+          userLng: location.lng,
+          restaurantLat: r.lat,
+          restaurantLng: r.lng,
+          prepMinutes: d.prepMinutes,
+        }),
+      }));
+
+      const etaFiltered =
+        filters.maxEta !== undefined
+          ? withEtas.filter((entry) => entry.eta.etaMinutes <= filters.maxEta!)
+          : withEtas;
+
+      if (filters.maxEta !== undefined && etaFiltered.length === 0) {
+        continue;
+      }
+
+      const finalEntries = etaFiltered.length > 0 ? etaFiltered : withEtas;
+      const poolForPrep = finalEntries.map((e) => e.dish);
+      const baseGeo = computeDeliveryEta({
+        userLat: location.lat,
+        userLng: location.lng,
+        restaurantLat: r.lat,
+        restaurantLng: r.lng,
+        prepMinutes: 0,
+      });
+      const distanceKm = baseGeo.distanceKm;
+      const travelMinutes = baseGeo.travelMinutes;
+
       const avgPrepMinutes =
         poolForPrep.length > 0
           ? Math.round(poolForPrep.reduce((s, d) => s + d.prepMinutes, 0) / poolForPrep.length)
           : 15;
-      const etaMinutes = avgPrepMinutes + travelMinutes;
+      const minEtaMinutes =
+        finalEntries.length > 0
+          ? Math.min(...finalEntries.map((e) => e.eta.etaMinutes))
+          : computeDeliveryEta({
+              userLat: location.lat,
+              userLng: location.lng,
+              restaurantLat: r.lat,
+              restaurantLng: r.lng,
+              prepMinutes: 15,
+            }).etaMinutes;
+      const maxEtaMinutes =
+        finalEntries.length > 0
+          ? Math.max(...finalEntries.map((e) => e.eta.etaMinutes))
+          : minEtaMinutes;
+      const etaMinutes = minEtaMinutes;
 
-      if (filters.maxEta !== undefined && etaMinutes > filters.maxEta) {
-        continue;
-      }
+      matchedDishes = poolForPrep;
 
       const safeDishCount = user
         ? poolForPrep.filter((d) => checkDishSafety(user, d).safe).length
@@ -241,6 +289,8 @@ export class CommerceService {
         distanceKm,
         travelMinutes,
         avgPrepMinutes,
+        minEtaMinutes,
+        maxEtaMinutes,
         etaMinutes,
         minDishPrice,
         matchedDishCount: matchedDishes.length,
@@ -273,13 +323,25 @@ export class CommerceService {
       throw new AppError(404, 'restaurant_not_found', `Restaurant ${restaurantId} not found.`);
     }
 
-    const distanceKm = haversineKm(location.lat, location.lng, restaurant.lat, restaurant.lng);
-    const travelMinutes = estimateTravelMinutes(distanceKm);
+    const baseGeo = computeDeliveryEta({
+      userLat: location.lat,
+      userLng: location.lng,
+      restaurantLat: restaurant.lat,
+      restaurantLng: restaurant.lng,
+      prepMinutes: 0,
+    });
     const dishes = await this.repo.listDishesByRestaurant(restaurantId);
 
     const filtered = dishes
       .filter((d) => dishMatchesFilters(d, filters, false))
       .map((d) => {
+        const eta = computeDeliveryEta({
+          userLat: location.lat,
+          userLng: location.lng,
+          restaurantLat: restaurant.lat,
+          restaurantLng: restaurant.lng,
+          prepMinutes: d.prepMinutes,
+        });
         const safety = user ? checkDishSafety(user, d) : { safe: true as const, blockedReason: null };
         const dishSafe = restaurant.isOpen && safety.safe;
         const blockedReason = !restaurant.isOpen
@@ -287,19 +349,20 @@ export class CommerceService {
           : safety.blockedReason;
         return {
           ...d,
-          distanceKm,
-          travelMinutes,
-          etaMinutes: estimateEtaMinutes(d.prepMinutes, distanceKm),
+          distanceKm: eta.distanceKm,
+          travelMinutes: eta.travelMinutes,
+          etaMinutes: eta.etaMinutes,
           safeForUser: dishSafe,
           blockedReason,
         };
-      });
+      })
+      .filter((d) => (filters.maxEta !== undefined ? d.etaMinutes <= filters.maxEta : true));
 
     return {
       restaurant: {
         ...restaurant,
-        distanceKm,
-        travelMinutes,
+        distanceKm: baseGeo.distanceKm,
+        travelMinutes: baseGeo.travelMinutes,
         closed: !restaurant.isOpen,
         safeForUser: restaurant.isOpen,
         blockedReason: restaurant.isOpen ? null : 'RESTAURANT_CLOSED',
@@ -465,14 +528,13 @@ export class CommerceService {
       }
     }
 
-    const distanceKm = haversineKm(
-      user.lat,
-      user.lng,
-      snapshot.restaurant.lat,
-      snapshot.restaurant.lng
-    );
-    const maxPrep = Math.max(...snapshot.items.map((i) => i.prepMinutes));
-    const etaMinutes = estimateEtaMinutes(maxPrep, distanceKm);
+    const { etaMinutes } = computeCartEta({
+      userLat: user.lat,
+      userLng: user.lng,
+      restaurantLat: snapshot.restaurant.lat,
+      restaurantLng: snapshot.restaurant.lng,
+      items: snapshot.items,
+    });
     const bill = computeBill(snapshot.items);
     const budgetEval = evaluateBudgetAndHighValue(bill.totalAmount, user.defaultBudget);
     const cartHash = computeCartHash(snapshot.restaurant.id, snapshot.items);

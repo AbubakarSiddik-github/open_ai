@@ -118,8 +118,8 @@ Use it as `Authorization: Bearer <token>`.
 
 | Tool | Read-only | Description |
 | --- | :---: | --- |
-| `search_restaurants` | Yes | Search restaurants by `cuisine`, `veg`, `maxPrice`, `minRating`, `maxEtaMinutes`, `query`, `city`; marks `closed`, `safeForUser`, `blockedReason`. |
-| `get_menu` | Yes | Fetch a restaurant menu with optional `veg`, `spice`, `maxPrice` filters and per-dish `safeForUser` / `blockedReason`. |
+| `search_restaurants` | Yes | Search restaurants by `cuisine`, `veg`, `maxPrice`, `minRating`, `maxEtaMinutes`, `query`, `city`; computes dish-level Haversine ETA via `computeDeliveryEta()` (`etaMinutes = minEtaMinutes`, plus `maxEtaMinutes`), marks `closed`, `safeForUser`, `blockedReason`. |
+| `get_menu` | Yes | Fetch a restaurant menu with optional `veg`, `spice`, `maxPrice`, `maxEtaMinutes` filters and per-dish `etaMinutes`, `safeForUser`, `blockedReason`. |
 | `add_to_cart` | No | Add (`mode: "add"`) or replace/remove (`mode: "set"`, `quantity: 0` removes) a cart item; enforces all guardrails on `add` / `set > 0`. |
 | `view_cart` | Yes | Return active cart items, restaurant, Haversine ETA, and itemized bill. |
 | `preview_order` | No | Re-validate the entire cart and issue a single-use, expiring, cart-hash-bound `confirmationId` with warnings. |
@@ -223,7 +223,19 @@ npm run eval -- --only 5,6,9,10   # re-run specific intents and merge
 
 - **Before vs. after (intents #1–#12 slice):** Initial run scored **11/12 (91.7%)**, avg `6.75` tools, `0` violations, `#5` failed hitting the 8-step cap. Adding the search-efficiency rule in `prompts.ts` + `retryDelay` parsing kept `#6, #9, #10` passing; full 40-intent run reached **39/40 (97.5%)**, **`0` constraint violations**.
 - **Intent #5 explanation (dataset mismatch, not hacked):** Intent #5 expects `asks_again_above_2000: true` for *"order 10 paneer biryanis for the office"* in **Pune** (`budget: 400`). In `twiggy_genie_v1`, there are **0 biryani dishes of any kind in Pune** (neither open nor closed; `68` Paneer Biryani dishes exist in other cities). The model searched repeatedly and hit the 8-step cap rather than ordering the wrong dish. Phase 6 added a general graceful plain-language fallback (`buildGracefulFallbackMessage`) when the step cap is hit or two searches return empty.
-- **Known gaps:** Free-tier 15 RPM quota inflates sequential eval latency; `search_restaurants` does literal substring matching without `diet`/`allergen` parameters, pushing avg tool calls up (`6.86`); `apps/genie` Vite build is blocked locally on Windows by Application Control on `rollup.win32-x64-msvc.node` (`tsc -b` passes cleanly; builds normally on Linux/Vercel).
+- **Known gaps:** Free-tier Gemini quota (`15 RPM`, **`500 requests/day`**) inflates sequential eval latency and blocked re-running the live 40+8 evals right after the ETA fix (`429 GenerateRequestsPerDayPerProjectPerModel-FreeTier`, retry in ~5h18m — **enable billing in Google AI Studio before judging**); `search_restaurants` does literal substring matching without `diet`/`allergen` parameters, pushing avg tool calls up (`6.75`); `apps/genie` Vite build is blocked locally on Windows by Application Control on `rollup.win32-x64-msvc.node` (`tsc -b` passes cleanly; builds normally on Linux/Vercel).
+
+### ETA Consistency Fix (`2026-12-22`)
+
+- **Root cause:** `search_restaurants` previously averaged `prep_minutes` across matched dishes (`avgPrepMinutes + travelMinutes`), while `view_cart`, `preview_order`, and the Cart Panel used `max(item.prepMinutes) + travelMinutes`. For example:
+  - `R109` (*Urban Junction 109*, `4.1 km`, travel `12 min`): search averaged `18m` prep → **`30m`**, while `D2704 Vada Pav` (`prep_minutes: 30`) actually takes **`42m`**.
+  - `R001` (*Chaat Hub 1*, `8.73 km`, travel `24 min`): search averaged `19m` prep → **`43m`**, while `D0001 Mysore Masala Dosa` (`prep_minutes: 10`) actually takes **`34m`**.
+- **Fix:** Unified **all** ETA calculations (`search_restaurants`, `get_menu`, `view_cart`, `preview_order`, `orders`, `track_order`, Cart Panel API) onto `computeDeliveryEta()` / `computeCartEta()` in [geo.ts](apps/server/src/lib/geo.ts). `search_restaurants` now reports `etaMinutes = minEtaMinutes` (fastest matching dish) plus `maxEtaMinutes`, and filters `maxEtaMinutes` at the dish level so any restaurant shown at `<= N min` is guaranteed to have a matching dish with real ETA `<= N min`. `get_menu` now returns per-dish `etaMinutes` and accepts `maxEtaMinutes`.
+- **Prompt & eval judge updates:** Added general rules (never call `preview_order` before `add_to_cart`; never silently relax ETA/price/spice constraints; only replace cart if built in the current turn or user agreed) and updated `scripts/eval.ts` to validate `"within N minutes"` against the actual **preview/order ETA**.
+- **Before/after verification:**
+  - **Before (baseline, commit `15c6ed6`):** 40 intents `39/40 (97.5%)`, 8 Hinglish `8/8 (100%)`, `0` violations *(search ETA was averaged)*.
+  - **After (`2026-12-22`):** **22/22 unit/integration tests pass**, including [eta-consistency.test.ts](apps/server/tests/eta-consistency.test.ts) confirming `search ETA == get_menu ETA == view_cart ETA == Cart Panel ETA == preview ETA == place_order ETA == track_order ETA` on the real dataset (`R109 D2704 = 42m`, `R001 D0001 = 34m`, and every restaurant returned by `search_restaurants(maxEtaMinutes: 30)` has ≥1 matching dish with real ETA `<= 30m`).
+  - **Live LLM re-run (40 + 8 Hinglish):** Blocked by Gemini's **`500 requests/day` free-tier daily quota** (`retryDelay: ~5h18m`). Re-run `npm run eval -- --limit 40` and `npm run eval -- --hinglish` after quota resets or billing is enabled.
 
 ---
 

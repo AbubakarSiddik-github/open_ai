@@ -35,3 +35,60 @@ export function estimateTravelMinutes(distanceKm: number): number {
 export function estimateEtaMinutes(prepMinutes: number, distanceKm: number): number {
   return Math.max(0, Math.round(prepMinutes)) + estimateTravelMinutes(distanceKm);
 }
+
+export interface DeliveryEtaResult {
+  distanceKm: number;
+  travelMinutes: number;
+  prepMinutes: number;
+  etaMinutes: number;
+}
+
+/**
+ * SINGLE SOURCE OF TRUTH for ETA across search_restaurants, get_menu,
+ * view_cart, preview_order, place_order, track_order, and the Cart Panel.
+ * Formula: ETA = round(prepMinutes) + max(4, ceil((haversineKm / 22) * 60)).
+ */
+export function computeDeliveryEta(params: {
+  userLat: number;
+  userLng: number;
+  restaurantLat: number;
+  restaurantLng: number;
+  prepMinutes: number;
+}): DeliveryEtaResult {
+  const distanceKm = haversineKm(
+    params.userLat,
+    params.userLng,
+    params.restaurantLat,
+    params.restaurantLng
+  );
+  const travelMinutes = estimateTravelMinutes(distanceKm);
+  const prepMinutes = Math.max(0, Math.round(params.prepMinutes));
+  return {
+    distanceKm,
+    travelMinutes,
+    prepMinutes,
+    etaMinutes: prepMinutes + travelMinutes,
+  };
+}
+
+/**
+ * Canonical cart/order ETA: uses the slowest dish's prep time (parallel kitchen prep)
+ * plus Haversine travel time via computeDeliveryEta().
+ */
+export function computeCartEta(params: {
+  userLat: number;
+  userLng: number;
+  restaurantLat: number;
+  restaurantLng: number;
+  items: ReadonlyArray<{ prepMinutes: number }>;
+}): DeliveryEtaResult {
+  const maxPrep =
+    params.items.length > 0 ? Math.max(...params.items.map((i) => i.prepMinutes)) : 0;
+  return computeDeliveryEta({
+    userLat: params.userLat,
+    userLng: params.userLng,
+    restaurantLat: params.restaurantLat,
+    restaurantLng: params.restaurantLng,
+    prepMinutes: maxPrep,
+  });
+}
