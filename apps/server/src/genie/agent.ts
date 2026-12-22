@@ -204,6 +204,10 @@ export async function runGenieTurn(params: RunGenieTurnParams): Promise<void> {
   let emptySearchCount = 0;
   const closestRestaurants: Array<{ id: string; name: string; cuisine: string; etaMinutes: number }> = [];
   const failedToolCallKeys = new Set<string>();
+  const initialCart = await commerceService.viewCart(user);
+  let lastKnownCartHash = initialCart.restaurant
+    ? computeCartHash(initialCart.restaurant.id, initialCart.items)
+    : 'empty';
 
   // Connect to our OWN /mcp endpoint over Streamable HTTP using the logged-in user's bearer token
   const mcpUrl = params.mcpUrl ?? env.mcpLoopbackUrl;
@@ -378,14 +382,26 @@ export async function runGenieTurn(params: RunGenieTurnParams): Promise<void> {
             // Keep live cart panel & pendingPreview state synchronized after mutations
             if (!parsed.isError) {
               if (toolName === 'add_to_cart') {
-                // Any cart mutation invalidates a previous preview in conversation state
+                // Any cart mutation (add/set/remove/clear) invalidates prior preview AND resets failed-call cache
+                failedToolCallKeys.clear();
                 pendingPreview = null;
                 await genieRepo.updatePendingPreview(user.id, conversationId, null);
                 onEvent({ type: 'preview', preview: null });
                 const updatedCart = await commerceService.viewCart(user);
+                lastKnownCartHash = updatedCart.restaurant
+                  ? computeCartHash(updatedCart.restaurant.id, updatedCart.items)
+                  : 'empty';
                 onEvent({ type: 'cart', cart: updatedCart });
               } else if (toolName === 'view_cart') {
                 const updatedCart = await commerceService.viewCart(user);
+                const newHash = updatedCart.restaurant
+                  ? computeCartHash(updatedCart.restaurant.id, updatedCart.items)
+                  : 'empty';
+                if (newHash !== lastKnownCartHash) {
+                  // Cart changed externally (e.g. cleared/edited via UI panel) -> allow retrying previously blocked calls
+                  failedToolCallKeys.clear();
+                  lastKnownCartHash = newHash;
+                }
                 onEvent({ type: 'cart', cart: updatedCart });
               } else if (toolName === 'preview_order' && parsed.structured) {
                 const liveCart = await commerceService.viewCart(user);

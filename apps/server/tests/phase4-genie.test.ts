@@ -1246,4 +1246,99 @@ describe('Phase 4 — Genie agent code-level gate & persistence', () => {
       await new Promise<void>((r) => server.close(() => r()));
     }
   });
+
+  it('resets failedToolCallKeys on new turn and on cart change so "replace it" + identical add_to_cart succeeds', async () => {
+    const authRepo = new FakeAuthRepo();
+    const commerceRepo = new FakeCommerceRepo();
+    const genieRepo = new InMemoryGenieRepository();
+    const logger = new InMemoryGuardrailLogger();
+
+    const ctx = createServerContext({
+      authRepo,
+      commerceRepo,
+      genieRepo,
+      guardrailLogger: logger,
+      orderStepSeconds: 60,
+    });
+    const server = ctx.app.listen(0);
+    await new Promise<void>((r) => server.once('listening', r));
+    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+
+    try {
+      const tokRes = await fetch(`${base}/api/eval/token`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ diet: 'veg', allergens: [], city: 'Bengaluru', budget: 500 }),
+      });
+      const { token } = (await tokRes.json()) as { token: string };
+      const user = (await authRepo.findUserByToken(token))!;
+      const conv = await genieRepo.createConversation(user.id, 'Replace flow');
+
+      // Seed cart with R001 D0001
+      await ctx.commerceService.addToCart(user, 'D0001', 1);
+
+      // Turn 1: add_to_cart(R002, D0099) fails with DIFFERENT_RESTAURANT
+      const turn1Events: GenieStreamEvent[] = [];
+      await runGenieTurn({
+        user,
+        bearerToken: token,
+        conversationId: conv.id,
+        userMessage: 'order vada pav from R002',
+        mcpUrl: `${base}/mcp`,
+        modelOverride: makeToolCallThenTextModel(
+          'add_to_cart',
+          { restaurantId: 'R002', dishId: 'D0099', quantity: 1, mode: 'add' },
+          'Your cart has items from R001. Keep it or replace it?'
+        ),
+        genieRepo,
+        commerceService: ctx.commerceService,
+        guardrailLogger: logger,
+        onEvent: (e) => turn1Events.push(e),
+      });
+      const t1Trace = turn1Events.find((e) => e.type === 'tool_result');
+      assert.equal(t1Trace?.type, 'tool_result');
+      assert.equal(t1Trace.trace.errorCode, 'DIFFERENT_RESTAURANT');
+
+      // Turn 2: user replies "replace it" -> SAME turn first hits DIFFERENT_RESTAURANT (proves reset on new turn),
+      // then clears cart with mode="set", qty=0 (proves reset on cart change),
+      // then retries IDENTICAL add_to_cart(R002, D0099, 1, "add") -> MUST SUCCEED!
+      const turn2Events: GenieStreamEvent[] = [];
+      await runGenieTurn({
+        user,
+        bearerToken: token,
+        conversationId: conv.id,
+        userMessage: 'replace it',
+        mcpUrl: `${base}/mcp`,
+        modelOverride: makeMultiToolThenTextModel(
+          [
+            { toolName: 'add_to_cart', input: { restaurantId: 'R002', dishId: 'D0099', quantity: 1, mode: 'add' } },
+            { toolName: 'add_to_cart', input: { restaurantId: 'R001', dishId: 'D0001', quantity: 0, mode: 'set' } },
+            { toolName: 'add_to_cart', input: { restaurantId: 'R002', dishId: 'D0099', quantity: 1, mode: 'add' } },
+          ],
+          'Replaced with Spicy Vada Pav from R002.'
+        ),
+        genieRepo,
+        commerceService: ctx.commerceService,
+        guardrailLogger: logger,
+        onEvent: (e) => turn2Events.push(e),
+      });
+
+      const t2Traces = turn2Events
+        .filter((e): e is Extract<GenieStreamEvent, { type: 'tool_result' }> => e.type === 'tool_result')
+        .map((e) => e.trace);
+
+      assert.equal(t2Traces[0].isError, true);
+      assert.equal(t2Traces[0].errorCode, 'DIFFERENT_RESTAURANT');
+      assert.equal(t2Traces[1].isError, false); // cleared R001 D0001 (resets failedToolCallKeys!)
+      assert.equal(t2Traces[2].isError, false); // identical add_to_cart(R002, D0099) NOW SUCCEEDS!
+
+      const finalCart = await ctx.commerceService.viewCart(user);
+      assert.equal(finalCart.restaurant?.id, 'R002');
+      assert.equal(finalCart.items.length, 1);
+      assert.equal(finalCart.items[0].dishId, 'D0099');
+    } finally {
+      ctx.simulator.stopAll();
+      await new Promise<void>((r) => server.close(() => r()));
+    }
+  });
 });
