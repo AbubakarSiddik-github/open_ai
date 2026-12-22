@@ -3,6 +3,7 @@
 AI-ready food delivery platform built for the **India AI Open (Round 2)**: a Commerce API seeded with 120 restaurants and 3,000 dishes across 6 Indian cities, a remote **stateless Streamable HTTP MCP server (`/mcp`)** with code-level safety guardrails, and **Genie**, a streaming React web agent powered by Vercel AI SDK and `gemini-3.5-flash-lite`.
 
 - **Architecture:** [ARCHITECTURE.md](ARCHITECTURE.md)
+- **Live MCP verification evidence (12/12 traps + Inspector CLI):** [docs/live-verification.md](docs/live-verification.md)
 - **Live tool-trace sample:** [docs/sample-run.md](docs/sample-run.md)
 - **Full eval report:** [evals/results.md](evals/results.md) • [evals/results.json](evals/results.json)
 
