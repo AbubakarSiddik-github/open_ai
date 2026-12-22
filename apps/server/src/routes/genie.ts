@@ -1,6 +1,7 @@
 import { Router, type RequestHandler } from 'express';
 import { z } from 'zod';
 import { runGenieTurn } from '../genie/agent.js';
+import { toUserFriendlyGenieError } from '../genie/errors.js';
 import type { GenieRepository } from '../genie/repository.js';
 import type { GuardrailEventLogger } from '../guardrails/logger.js';
 import { AppError } from '../lib/errors.js';
@@ -103,6 +104,7 @@ export function createGenieRouter(deps: GenieRouterDeps): Router {
         }
       };
 
+      let emittedError = false;
       try {
         await runGenieTurn({
           user: req.user!,
@@ -113,14 +115,21 @@ export function createGenieRouter(deps: GenieRouterDeps): Router {
           genieRepo: deps.genieRepo,
           commerceService: deps.commerceService,
           guardrailLogger: deps.guardrailLogger,
-          onEvent: writeEvent,
+          onEvent: (event) => {
+            if (event.type === 'error') emittedError = true;
+            writeEvent(event);
+          },
         });
       } catch (err) {
-        console.error('[genie chat error]', err);
-        writeEvent({
-          type: 'error',
-          message: err instanceof Error ? err.message : 'Genie hit an unexpected error.',
-        });
+        if (!emittedError) {
+          writeEvent({
+            type: 'error',
+            message: toUserFriendlyGenieError(err),
+          });
+        } else {
+          // Details already logged by toUserFriendlyGenieError inside agent.ts
+          console.error('[genie chat aborted after error event]', err instanceof Error ? err.message : err);
+        }
       } finally {
         if (!res.writableEnded) res.end();
       }

@@ -12,6 +12,10 @@ import {
   buildPendingPreviewFromToolOutput,
   evaluatePlaceOrderGate,
 } from './confirmationGate.js';
+import {
+  canonicalArgsKey,
+  toUserFriendlyGenieError,
+} from './errors.js';
 import { buildGenieSystemPrompt } from './prompts.js';
 import type { GenieRepository } from './repository.js';
 import type { PendingPreviewState, ToolTraceEntry } from './types.js';
@@ -199,6 +203,7 @@ export async function runGenieTurn(params: RunGenieTurnParams): Promise<void> {
   const maxSteps = params.maxSteps ?? 8;
   let emptySearchCount = 0;
   const closestRestaurants: Array<{ id: string; name: string; cuisine: string; etaMinutes: number }> = [];
+  const failedToolCallKeys = new Set<string>();
 
   // Connect to our OWN /mcp endpoint over Streamable HTTP using the logged-in user's bearer token
   const mcpUrl = params.mcpUrl ?? env.mcpLoopbackUrl;
@@ -248,6 +253,31 @@ export async function runGenieTurn(params: RunGenieTurnParams): Promise<void> {
           });
 
           try {
+            // CODE-LEVEL DUPLICATE-FAILURE GUARD: never retry an identical failed tool call in the same turn
+            const callKey = canonicalArgsKey(toolName, argsObj);
+            if (failedToolCallKeys.has(callKey)) {
+              const dupMessage = `Skipped duplicate failed call to ${toolName} with identical arguments. Explain the problem clearly to the user instead of retrying.`;
+              const dupRefusal = buildRefusalResult(
+                'DUPLICATE_FAILED_CALL',
+                dupMessage,
+                'Do not repeat a failed tool call with the same arguments. Ask the user one clarifying question or explain the conflict.'
+              );
+              const trace: ToolTraceEntry = {
+                id: traceId,
+                toolName,
+                args: argsObj,
+                summary: dupMessage,
+                durationMs: Date.now() - t0,
+                isError: true,
+                errorCode: 'DUPLICATE_FAILED_CALL',
+                blockedByGate: true,
+                startedAt,
+              };
+              toolTraces.push(trace);
+              onEvent({ type: 'tool_result', trace });
+              return dupRefusal;
+            }
+
             // CODE-LEVEL GATE: place_order cannot run without preview + unchanged cart + affirmative (+ 2nd confirm > ₹2,000)
             let effectiveArgs: Record<string, unknown> = argsObj;
             if (toolName === 'place_order') {
@@ -307,6 +337,10 @@ export async function runGenieTurn(params: RunGenieTurnParams): Promise<void> {
             const result = await origExecute(effectiveArgs, execOptions);
             const durationMs = Date.now() - t0;
             const parsed = summarizeToolOutput(result);
+
+            if (parsed.isError) {
+              failedToolCallKeys.add(callKey);
+            }
 
             const trace: ToolTraceEntry = {
               id: traceId,
@@ -377,6 +411,7 @@ export async function runGenieTurn(params: RunGenieTurnParams): Promise<void> {
 
             return result;
           } catch (err) {
+            failedToolCallKeys.add(canonicalArgsKey(toolName, argsObj));
             const durationMs = Date.now() - t0;
             const msg = err instanceof Error ? err.message : 'Tool execution error.';
             const trace: ToolTraceEntry = {
@@ -437,7 +472,8 @@ export async function runGenieTurn(params: RunGenieTurnParams): Promise<void> {
     }
 
     if (streamError && !assistantText.trim()) {
-      onEvent({ type: 'error', message: streamError });
+      const friendly = toUserFriendlyGenieError(streamError);
+      onEvent({ type: 'error', message: friendly });
       throw new Error(streamError);
     }
 

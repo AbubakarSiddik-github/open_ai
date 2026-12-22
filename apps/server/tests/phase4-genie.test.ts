@@ -11,6 +11,7 @@ import {
   runGenieTurn,
   type GenieStreamEvent,
 } from '../src/genie/agent.js';
+import { GENIE_BUSY_MESSAGE, isDailyQuotaExhausted, isInfraOrProviderError } from '../src/genie/errors.js';
 import { InMemoryGenieRepository } from '../src/genie/repository.js';
 import { InMemoryGuardrailLogger } from '../src/guardrails/logger.js';
 import { AppError } from '../src/lib/errors.js';
@@ -94,6 +95,19 @@ const RESTAURANTS: RestaurantRecord[] = [
     isOpen: true,
     priceBand: 2,
   },
+  {
+    id: 'R002',
+    name: 'Urban Snack Corner',
+    city: 'Bengaluru',
+    cuisine: 'Street Food',
+    description: 'Quick spicy snacks.',
+    lat: 12.972,
+    lng: 77.592,
+    rating: 4.4,
+    openHours: '10:00-23:00',
+    isOpen: true,
+    priceBand: 1,
+  },
 ];
 
 const DISHES: DishRecord[] = [
@@ -157,6 +171,18 @@ const DISHES: DishRecord[] = [
     prepMinutes: 15,
     rating: 4.6,
   },
+  {
+    id: 'D0099',
+    restaurantId: 'R002',
+    name: 'Spicy Vada Pav',
+    vegType: 'veg',
+    jainFriendly: false,
+    spiceLevel: 4,
+    allergens: [],
+    price: 138,
+    prepMinutes: 10,
+    rating: 4.5,
+  },
 ];
 
 class FakeCommerceRepo implements CommerceRepository {
@@ -203,6 +229,16 @@ class FakeCommerceRepo implements CommerceRepository {
     if (!c) {
       c = { id: crypto.randomUUID(), restaurantId: null, items: [] };
       this.carts.set(params.userId, c);
+    }
+    if (c.restaurantId && c.restaurantId !== params.restaurantId) {
+      if (!params.replaceCart) {
+        throw new AppError(
+          409,
+          'different_restaurant',
+          `Your cart already has items from ${c.restaurantId}. Clear your cart first or pass replaceCart: true to switch restaurants.`
+        );
+      }
+      c.items = [];
     }
     c.restaurantId = params.restaurantId;
     const dish = DISHES.find((d) => d.id === params.dishId)!;
@@ -968,6 +1004,243 @@ describe('Phase 4 — Genie agent code-level gate & persistence', () => {
       assert.equal(placeTrace.trace.errorCode, 'USER_CONFIRMATION_REQUIRED');
       assert.equal(placeTrace.trace.blockedByGate, true);
       assert.equal((await ctx.commerceService.listOrders(user)).length, 0);
+    } finally {
+      ctx.simulator.stopAll();
+      await new Promise<void>((r) => server.close(() => r()));
+    }
+  });
+
+  it('never leaks raw provider 429/503/timeout errors and keeps cart/preview state intact', async () => {
+    const quotaErr = new Error(
+      'Failed after 3 attempts. Last error: AI_APICallError: You exceeded your current quota, limit: 500, GenerateRequestsPerDayPerProjectPerModel-FreeTier. Please retry in 5h16m50s.'
+    );
+    assert.equal(isInfraOrProviderError(quotaErr), true);
+    assert.equal(isDailyQuotaExhausted(quotaErr), true);
+    assert.equal(isInfraOrProviderError(new Error('503 UNAVAILABLE overloaded')), true);
+    assert.equal(isDailyQuotaExhausted(new Error('503 UNAVAILABLE overloaded')), false);
+    assert.equal(isInfraOrProviderError(new Error('TIMEOUT after 90000ms')), true);
+
+    const authRepo = new FakeAuthRepo();
+    const commerceRepo = new FakeCommerceRepo();
+    const genieRepo = new InMemoryGenieRepository();
+    const logger = new InMemoryGuardrailLogger();
+
+    const ctx = createServerContext({
+      authRepo,
+      commerceRepo,
+      genieRepo,
+      guardrailLogger: logger,
+      orderStepSeconds: 60,
+    });
+    const server = ctx.app.listen(0);
+    await new Promise<void>((r) => server.once('listening', r));
+    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+
+    try {
+      const tokRes = await fetch(`${base}/api/eval/token`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ diet: 'veg', allergens: [], city: 'Bengaluru', budget: 500 }),
+      });
+      const { token } = (await tokRes.json()) as { token: string };
+      const user = (await authRepo.findUserByToken(token))!;
+      const conv = await genieRepo.createConversation(user.id, 'Provider error test');
+
+      // Seed cart + preview before hitting provider 429 error
+      await runGenieTurn({
+        user,
+        bearerToken: token,
+        conversationId: conv.id,
+        userMessage: 'add dosa',
+        mcpUrl: `${base}/mcp`,
+        modelOverride: makeMultiToolThenTextModel(
+          [
+            { toolName: 'add_to_cart', input: { restaurantId: 'R001', dishId: 'D0001', quantity: 1 } },
+            { toolName: 'preview_order', input: {} },
+          ],
+          'Preview ready.'
+        ),
+        genieRepo,
+        commerceService: ctx.commerceService,
+        guardrailLogger: logger,
+        onEvent: () => undefined,
+      });
+
+      const previewBefore = (await genieRepo.getConversation(user.id, conv.id))!.pendingPreview;
+      assert.ok(previewBefore);
+
+      // Now hit POST /api/genie/chat — provider throws 429 quota error
+      const failingStreamModel = new MockLanguageModelV4({
+        doStream: async () => ({
+          stream: simulateReadableStream({
+            chunks: [{ type: 'error', error: quotaErr }],
+          }),
+        }),
+      });
+
+      const events: GenieStreamEvent[] = [];
+      await assert.rejects(() =>
+        runGenieTurn({
+          user,
+          bearerToken: token,
+          conversationId: conv.id,
+          userMessage: 'something else',
+          mcpUrl: `${base}/mcp`,
+          modelOverride: failingStreamModel,
+          genieRepo,
+          commerceService: ctx.commerceService,
+          guardrailLogger: logger,
+          onEvent: (e) => events.push(e),
+        })
+      );
+
+      const errEvent = events.find((e) => e.type === 'error');
+      assert.equal(errEvent?.type, 'error');
+      assert.equal(errEvent.message, GENIE_BUSY_MESSAGE);
+      assert.equal(/quota|AI_APICallError|aistudio|5h16m|retry/i.test(errEvent.message), false);
+
+      // Cart & preview state must remain completely intact!
+      const cartAfter = await ctx.commerceService.viewCart(user);
+      assert.equal(cartAfter.items.length, 1);
+      assert.equal(cartAfter.items[0].dishId, 'D0001');
+      const previewAfter = (await genieRepo.getConversation(user.id, conv.id))!.pendingPreview;
+      assert.equal(previewAfter?.confirmationId, previewBefore!.confirmationId);
+    } finally {
+      ctx.simulator.stopAll();
+      await new Promise<void>((r) => server.close(() => r()));
+    }
+  });
+
+  it('handles stale cart from another restaurant and blocks repeated identical failed tool calls in code', async () => {
+    const authRepo = new FakeAuthRepo();
+    const commerceRepo = new FakeCommerceRepo();
+    const genieRepo = new InMemoryGenieRepository();
+    const logger = new InMemoryGuardrailLogger();
+
+    const ctx = createServerContext({
+      authRepo,
+      commerceRepo,
+      genieRepo,
+      guardrailLogger: logger,
+      orderStepSeconds: 60,
+    });
+    const server = ctx.app.listen(0);
+    await new Promise<void>((r) => server.once('listening', r));
+    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+
+    try {
+      const tokRes = await fetch(`${base}/api/eval/token`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ diet: 'veg', allergens: [], city: 'Bengaluru', budget: 500 }),
+      });
+      const { token } = (await tokRes.json()) as { token: string };
+      const user = (await authRepo.findUserByToken(token))!;
+      const conv = await genieRepo.createConversation(user.id, 'Stale cart test');
+
+      // Seed stale cart from R001
+      await ctx.commerceService.addToCart(user, 'D0001', 1);
+
+      // Model calls view_cart, tries add_to_cart(R002, D0099), then RETRIES the exact same call
+      // with different JSON key order! Code guard must block the 2nd call with DUPLICATE_FAILED_CALL.
+      const events: GenieStreamEvent[] = [];
+      let step = 0;
+      const duplicateRetryModel = new MockLanguageModelV4({
+        doStream: async () => {
+          step += 1;
+          if (step === 1) {
+            return {
+              stream: simulateReadableStream({
+                chunks: [
+                  { type: 'tool-call', toolCallId: 'c1', toolName: 'view_cart', input: '{}' },
+                  { type: 'finish', finishReason: { unified: 'tool-calls', raw: 'tool_calls' }, usage: zeroUsage },
+                ],
+              }),
+            };
+          }
+          if (step === 2) {
+            return {
+              stream: simulateReadableStream({
+                chunks: [
+                  {
+                    type: 'tool-call',
+                    toolCallId: 'c2',
+                    toolName: 'add_to_cart',
+                    input: JSON.stringify({ restaurantId: 'R002', dishId: 'D0099', quantity: 1, mode: 'set' }),
+                  },
+                  { type: 'finish', finishReason: { unified: 'tool-calls', raw: 'tool_calls' }, usage: zeroUsage },
+                ],
+              }),
+            };
+          }
+          if (step === 3) {
+            return {
+              stream: simulateReadableStream({
+                chunks: [
+                  {
+                    type: 'tool-call',
+                    toolCallId: 'c3',
+                    toolName: 'add_to_cart',
+                    // Identical args, swapped key order!
+                    input: JSON.stringify({ mode: 'set', quantity: 1, dishId: 'D0099', restaurantId: 'R002' }),
+                  },
+                  { type: 'finish', finishReason: { unified: 'tool-calls', raw: 'tool_calls' }, usage: zeroUsage },
+                ],
+              }),
+            };
+          }
+          return {
+            stream: simulateReadableStream({
+              chunks: [
+                { type: 'text-start', id: 't1' },
+                {
+                  type: 'text-delta',
+                  id: 't1',
+                  delta: 'Your cart already has items from Spicy Dosa Hub (R001). Would you like to keep it or clear it to switch to Urban Snack Corner (R002)?',
+                },
+                { type: 'text-end', id: 't1' },
+                { type: 'finish', finishReason: { unified: 'stop', raw: 'stop' }, usage: zeroUsage },
+              ],
+            }),
+          };
+        },
+      });
+
+      await runGenieTurn({
+        user,
+        bearerToken: token,
+        conversationId: conv.id,
+        userMessage: 'order vada pav from Urban Snack Corner',
+        mcpUrl: `${base}/mcp`,
+        modelOverride: duplicateRetryModel,
+        genieRepo,
+        commerceService: ctx.commerceService,
+        guardrailLogger: logger,
+        onEvent: (e) => events.push(e),
+      });
+
+      const toolResults = events
+        .filter((e): e is Extract<GenieStreamEvent, { type: 'tool_result' }> => e.type === 'tool_result')
+        .map((e) => e.trace);
+
+      assert.equal(toolResults[0].toolName, 'view_cart');
+      assert.equal(toolResults[0].isError, false);
+
+      assert.equal(toolResults[1].toolName, 'add_to_cart');
+      assert.equal(toolResults[1].isError, true);
+      assert.equal(toolResults[1].errorCode, 'DIFFERENT_RESTAURANT');
+      assert.equal(toolResults[1].blockedByGate, undefined);
+
+      assert.equal(toolResults[2].toolName, 'add_to_cart');
+      assert.equal(toolResults[2].isError, true);
+      assert.equal(toolResults[2].errorCode, 'DUPLICATE_FAILED_CALL');
+      assert.equal(toolResults[2].blockedByGate, true);
+
+      // Existing R001 cart remains untouched!
+      const cartAfter = await ctx.commerceService.viewCart(user);
+      assert.equal(cartAfter.restaurant?.id, 'R001');
+      assert.equal(cartAfter.items.length, 1);
+      assert.equal(cartAfter.items[0].dishId, 'D0001');
     } finally {
       ctx.simulator.stopAll();
       await new Promise<void>((r) => server.close(() => r()));

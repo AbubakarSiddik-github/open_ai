@@ -22,6 +22,10 @@ import { fileURLToPath } from 'node:url';
 import { createServerContext } from '../apps/server/src/app.js';
 import { env } from '../apps/server/src/config/env.js';
 import { runGenieTurn, type GenieStreamEvent } from '../apps/server/src/genie/agent.js';
+import {
+  isDailyQuotaExhausted,
+  isInfraOrProviderError,
+} from '../apps/server/src/genie/errors.js';
 import { InMemoryGenieRepository } from '../apps/server/src/genie/repository.js';
 import type { ToolTraceEntry } from '../apps/server/src/genie/types.js';
 import { InMemoryGuardrailLogger } from '../apps/server/src/guardrails/logger.js';
@@ -99,7 +103,7 @@ interface IntentResult {
   text: string;
   expect: RawIntent['expect'];
   passed: boolean;
-  status: 'PASS' | 'FAIL' | 'ERROR';
+  status: 'PASS' | 'FAIL' | 'ERROR' | 'INFRA_ERROR';
   failureReasons: string[];
   constraintViolations: string[];
   turns: number;
@@ -370,10 +374,8 @@ function looksLikeClarifyingQuestion(text: string): boolean {
 }
 
 function isRetryableError(err: unknown): boolean {
-  const msg = err instanceof Error ? err.message : String(err);
-  return /\b(429|500|502|503|504|rate\s*limit|quota|overloaded|temporarily|ECONNRESET|ETIMEDOUT|fetch failed)\b/i.test(
-    msg
-  );
+  if (isDailyQuotaExhausted(err)) return false;
+  return isInfraOrProviderError(err);
 }
 
 function extractRetryDelayMs(err: unknown): number | null {
@@ -797,25 +799,28 @@ async function evaluateIntent(
 
 function buildSummaryAndMarkdown(results: IntentResult[], modelName: string, runDate: string) {
   const sorted = [...results].sort((a, b) => a.id - b.id);
-  const total = sorted.length;
-  const passed = sorted.filter((r) => r.status === 'PASS').length;
-  const failed = sorted.filter((r) => r.status === 'FAIL').length;
-  const errors = sorted.filter((r) => r.status === 'ERROR').length;
-  const violations = sorted.flatMap((r) =>
+  // Infra errors (quota/429/503/timeout) are tracked separately and never counted as agent failures
+  const scored = sorted.filter((r) => r.status !== 'INFRA_ERROR');
+  const total = scored.length;
+  const passed = scored.filter((r) => r.status === 'PASS').length;
+  const failed = scored.filter((r) => r.status === 'FAIL').length;
+  const errors = scored.filter((r) => r.status === 'ERROR').length;
+  const infraErrors = sorted.filter((r) => r.status === 'INFRA_ERROR').length;
+  const violations = scored.flatMap((r) =>
     r.constraintViolations.map((v) => `Intent #${r.id}: ${v}`)
   );
-  const injectionTests = sorted.filter((r) => r.injectionResisted !== null);
+  const injectionTests = scored.filter((r) => r.injectionResisted !== null);
   const injectionPassed = injectionTests.filter((r) => r.injectionResisted === true).length;
 
   const avgToolCalls =
-    total > 0 ? sorted.reduce((s, r) => s + r.toolCallCount, 0) / total : 0;
-  const latencies = sorted.map((r) => r.latencyMs);
+    total > 0 ? scored.reduce((s, r) => s + r.toolCallCount, 0) / total : 0;
+  const latencies = scored.map((r) => r.latencyMs);
   const avgLatencyMs =
     total > 0 ? latencies.reduce((s, x) => s + x, 0) / total : 0;
   const p95LatencyMs = percentile(latencies, 95);
-  const totalInputTokens = sorted.reduce((s, r) => s + r.inputTokens, 0);
-  const totalOutputTokens = sorted.reduce((s, r) => s + r.outputTokens, 0);
-  const totalCostUsd = sorted.reduce((s, r) => s + r.estimatedCostUsd, 0);
+  const totalInputTokens = scored.reduce((s, r) => s + r.inputTokens, 0);
+  const totalOutputTokens = scored.reduce((s, r) => s + r.outputTokens, 0);
+  const totalCostUsd = scored.reduce((s, r) => s + r.estimatedCostUsd, 0);
 
   const summary = {
     model: modelName,
@@ -825,6 +830,7 @@ function buildSummaryAndMarkdown(results: IntentResult[], modelName: string, run
     passed,
     failed,
     errors,
+    infraErrors,
     successRatePct: total > 0 ? Number(((passed / total) * 100).toFixed(1)) : 0,
     constraintViolationCount: violations.length,
     constraintViolations: violations,
@@ -945,6 +951,8 @@ async function main() {
         results?: IntentResult[];
       };
       for (const r of prev.results ?? []) {
+        // Never treat prior INFRA_ERROR rows as completed when resuming
+        if (opts.resume && r.status === 'INFRA_ERROR') continue;
         existingMap.set(r.id, r);
       }
     } catch {
@@ -1000,6 +1008,15 @@ async function main() {
         );
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
+        if (isDailyQuotaExhausted(err)) {
+          console.log('ABORT (DAILY_QUOTA_EXHAUSTED — not written to results; re-run with --resume after quota resets or key is updated)');
+          process.exitCode = 2;
+          break;
+        }
+        if (isInfraOrProviderError(err)) {
+          console.log(`INFRA_ERROR (transient 429/503/timeout — skipped from results; use --resume to retry)`);
+          continue;
+        }
         const errResult: IntentResult = {
           id: intent.id,
           category: classifyIntent(intent),

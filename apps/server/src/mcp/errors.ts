@@ -56,7 +56,7 @@ const CODE_MAP: Record<string, { code: string; hint: string }> = {
   },
   different_restaurant: {
     code: 'DIFFERENT_RESTAURANT',
-    hint: 'Carts support one restaurant at a time. Clear the cart or order from the current restaurant.',
+    hint: 'Ask the user ONE question: keep the existing cart or clear it to switch restaurants. Do NOT retry this call.',
   },
   dish_restaurant_mismatch: {
     code: 'DISH_RESTAURANT_MISMATCH',

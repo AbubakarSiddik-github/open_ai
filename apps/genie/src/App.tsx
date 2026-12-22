@@ -252,13 +252,14 @@ export default function App() {
             voice.speak(event.content);
           } else if (event.type === 'error') {
             setActiveTool(null);
+            // Keep existing cart & pendingPreview state intact; never show raw provider details
             setChatError(event.message);
             setMessages((prev) =>
               prev.map((m) =>
                 m.id === assistantMsgId
                   ? {
                       ...m,
-                      content: m.content || `Sorry, I hit an error: ${event.message}`,
+                      content: m.content || event.message,
                       streaming: false,
                     }
                   : m
