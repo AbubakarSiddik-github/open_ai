@@ -10,7 +10,7 @@ import {
 } from 'lucide-react';
 import { useState } from 'react';
 import type { CartView, OrderView, PendingPreview } from '../types';
-import { Badge, Button, Dialog, FoodTile, Stepper, VegMark } from '../ui';
+import { Badge, Button, Dialog, FoodTile, Skeleton, Stepper, VegMark } from '../ui';
 import { OrderTracker } from './OrderTracker';
 
 interface CartPanelProps {
@@ -28,6 +28,7 @@ interface CartPanelProps {
   onTabChange?: (tab: 'cart' | 'orders') => void;
   selectedOrderId?: string | null;
   onSelectOrder?: (orderId: string | null) => void;
+  loading?: boolean;
   busy?: boolean;
   onCloseMobile?: () => void;
 }
@@ -46,6 +47,7 @@ export function CartPanel({
   onTabChange,
   selectedOrderId: controlledOrderId,
   onSelectOrder: controlledOnSelectOrder,
+  loading = false,
   busy,
   onCloseMobile,
 }: CartPanelProps) {
@@ -152,7 +154,13 @@ export function CartPanel({
               </div>
             )}
 
-            {items.length === 0 ? (
+            {loading ? (
+              <div className="space-y-3" aria-label="Loading cart">
+                <Skeleton variant="card" className="h-24" />
+                <Skeleton variant="card" className="h-24" />
+                <Skeleton variant="card" className="h-20" />
+              </div>
+            ) : items.length === 0 ? (
               <div className="h-64 flex flex-col items-center justify-center text-center text-muted space-y-2">
                 <span className="h-12 w-12 rounded-card bg-canvas border border-border inline-flex items-center justify-center">
                   <ShoppingBag className="h-5 w-5 opacity-60" aria-hidden="true" />
@@ -349,6 +357,7 @@ export function CartPanel({
           <OrderTracker
             orders={orders}
             selectedOrderId={selectedOrderId}
+            loading={loading}
             onSelectOrder={setSelectedOrderId}
             onCancelOrder={onCancelOrder}
           />

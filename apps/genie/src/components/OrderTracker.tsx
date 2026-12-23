@@ -9,7 +9,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { OrderView } from '../types';
-import { Badge, Button, Dialog } from '../ui';
+import { Badge, Button, Dialog, Skeleton } from '../ui';
 
 const ORDER_STEPS: Array<{ status: OrderView['status']; label: string }> = [
   { status: 'PLACED', label: 'Placed' },
@@ -134,6 +134,7 @@ function OrderStepper({ order }: { order: OrderView }) {
 interface OrderTrackerProps {
   orders: OrderView[];
   selectedOrderId: string | null;
+  loading?: boolean;
   onSelectOrder: (orderId: string | null) => void;
   onCancelOrder: (orderId: string) => Promise<void>;
 }
@@ -141,6 +142,7 @@ interface OrderTrackerProps {
 export function OrderTracker({
   orders,
   selectedOrderId,
+  loading = false,
   onSelectOrder,
   onCancelOrder,
 }: OrderTrackerProps) {
@@ -168,6 +170,15 @@ export function OrderTracker({
       setCancelling(false);
     }
   };
+
+  if (loading) {
+    return (
+      <div className="p-4 space-y-3" aria-label="Loading orders">
+        <Skeleton variant="card" className="h-32" />
+        <Skeleton variant="card" className="h-28" />
+      </div>
+    );
+  }
 
   if (orders.length === 0) {
     return (

@@ -8,7 +8,7 @@ import {
   ShoppingBag,
   Wallet,
 } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import {
   cancelOrder,
   clearCart,
@@ -24,16 +24,23 @@ import {
   subscribeOrderStream,
   updateCartItemQty,
 } from './api';
-import { AuthScreen } from './components/AuthScreen';
 import { AvatarMenu } from './components/AvatarMenu';
-import { CartPanel } from './components/CartPanel';
 import { Composer } from './components/Composer';
 import { EmptyState } from './components/EmptyState';
 import { OrderConfirmCard } from './components/OrderConfirmCard';
 import { OrderPlacedCard } from './components/OrderPlacedCard';
-import { ProfileModal } from './components/ProfileModal';
 import { Sidebar } from './components/Sidebar';
 import { ToolTrace, getGuardrailLabel, isBlockedStep } from './components/ToolTrace';
+
+const AuthScreen = lazy(() =>
+  import('./components/AuthScreen').then((m) => ({ default: m.AuthScreen }))
+);
+const ProfileModal = lazy(() =>
+  import('./components/ProfileModal').then((m) => ({ default: m.ProfileModal }))
+);
+const CartPanel = lazy(() =>
+  import('./components/CartPanel').then((m) => ({ default: m.CartPanel }))
+);
 import { useVoice } from './hooks/useVoice';
 import type {
   CartView,
@@ -54,6 +61,8 @@ function formatDietLabel(diet: UserProfile['diet']): string {
 
 export default function App() {
   const [booting, setBooting] = useState(true);
+  const [hydrating, setHydrating] = useState(false);
+  const [hydrateError, setHydrateError] = useState('');
   const [user, setUser] = useState<UserProfile | null>(null);
   const [showProfile, setShowProfile] = useState(false);
 
@@ -104,27 +113,37 @@ export default function App() {
   });
 
   const hydrateUserData = async () => {
-    const [convList, cartData, orderList] = await Promise.all([
-      listConversations(),
-      fetchCart(),
-      fetchOrders(),
-    ]);
-    setConversations(convList);
-    setCart(cartData);
-    setOrders(orderList);
+    setHydrating(true);
+    setHydrateError('');
+    try {
+      const [convList, cartData, orderList] = await Promise.all([
+        listConversations(),
+        fetchCart(),
+        fetchOrders(),
+      ]);
+      setConversations(convList);
+      setCart(cartData);
+      setOrders(orderList);
 
-    if (convList.length > 0) {
-      const first = convList[0];
-      setActiveConvId(first.id);
-      const loaded = await loadConversation(first.id);
-      setMessages(loaded.messages);
-      setPendingPreview(loaded.conversation.pendingPreview);
-      setPreviewStale(false);
-    } else {
-      setActiveConvId(null);
-      setMessages([]);
-      setPendingPreview(null);
-      setPreviewStale(false);
+      if (convList.length > 0) {
+        const first = convList[0];
+        setActiveConvId(first.id);
+        const loaded = await loadConversation(first.id);
+        setMessages(loaded.messages);
+        setPendingPreview(loaded.conversation.pendingPreview);
+        setPreviewStale(false);
+      } else {
+        setActiveConvId(null);
+        setMessages([]);
+        setPendingPreview(null);
+        setPreviewStale(false);
+      }
+    } catch (err) {
+      setHydrateError(
+        err instanceof Error ? err.message : 'Unable to load your data right now.'
+      );
+    } finally {
+      setHydrating(false);
     }
   };
 
@@ -135,15 +154,16 @@ export default function App() {
       return;
     }
     fetchProfile()
-      .then(async (u) => {
+      .then((u) => {
         setUser(u);
-        await hydrateUserData();
+        setBooting(false);
+        void hydrateUserData();
       })
       .catch(() => {
         void logout();
         setUser(null);
-      })
-      .finally(() => setBooting(false));
+        setBooting(false);
+      });
   }, []);
 
   // Subscribe to SSE live order updates for active orders + emit Toast on status change
@@ -461,12 +481,20 @@ export default function App() {
 
   if (!user) {
     return (
-      <AuthScreen
-        onAuthenticated={async (u) => {
-          setUser(u);
-          await hydrateUserData();
-        }}
-      />
+      <Suspense
+        fallback={
+          <div className="h-[100dvh] flex items-center justify-center bg-canvas text-muted text-sm font-medium">
+            Loading Twiggy Genie...
+          </div>
+        }
+      >
+        <AuthScreen
+          onAuthenticated={(u) => {
+            setUser(u);
+            void hydrateUserData();
+          }}
+        />
+      </Suspense>
     );
   }
 
@@ -615,6 +643,7 @@ export default function App() {
           <Sidebar
             conversations={conversations}
             activeConvId={activeConvId}
+            loading={hydrating}
             onSelectConversation={(id) => void handleSelectConversation(id)}
             onNewChat={() => void handleNewChat()}
           />
@@ -622,6 +651,17 @@ export default function App() {
 
         {/* Independent Scrolling Chat Column + Sticky Composer */}
         <main className="relative flex-1 flex flex-col min-w-0 min-h-0 bg-canvas">
+          {hydrateError && (
+            <div
+              role="alert"
+              className="mx-3 sm:mx-5 mt-3 rounded-card bg-red-50 border border-red-200 px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs font-medium text-danger-text"
+            >
+              <span>{hydrateError}</span>
+              <Button variant="secondary" size="sm" onClick={() => void hydrateUserData()}>
+                Retry
+              </Button>
+            </div>
+          )}
           <div
             ref={chatScrollRef}
             onScroll={handleChatScroll}
@@ -824,6 +864,52 @@ export default function App() {
 
         {/* Desktop Cart Panel */}
         <div className="hidden lg:block lg:w-[340px] xl:w-cart shrink-0 min-h-0">
+          <Suspense fallback={<div className="h-full bg-surface border-l border-border" />}>
+            <CartPanel
+              cart={cart}
+              preview={pendingPreview}
+              orders={orders}
+              userBudget={user.defaultBudget}
+              onUpdateQty={handleUpdateQty}
+              onClearCart={handleClearCart}
+              onQuickConfirm={(text) => void sendMessage(text)}
+              onCancelOrder={handleCancelOrder}
+              onScrollToConfirm={handleScrollToConfirm}
+              cartError={cartError}
+              activeTab={panelTab}
+              onTabChange={setPanelTab}
+              selectedOrderId={selectedOrderId}
+              onSelectOrder={setSelectedOrderId}
+              loading={hydrating}
+              busy={sending}
+            />
+          </Suspense>
+        </div>
+      </div>
+
+      {/* Mobile Sidebar Drawer (focus trap + Esc + scrim + close button) */}
+      <Sheet
+        open={showMobileSidebar}
+        onClose={() => setShowMobileSidebar(false)}
+        title="Chats"
+        side="left"
+      >
+        <Sidebar
+          conversations={conversations}
+          activeConvId={activeConvId}
+          loading={hydrating}
+          onSelectConversation={(id) => void handleSelectConversation(id)}
+          onNewChat={() => void handleNewChat()}
+        />
+      </Sheet>
+
+      {/* Mobile / Tablet Cart Drawer (bottom Sheet with drag handle) */}
+      <Sheet
+        open={showMobileCart}
+        onClose={() => setShowMobileCart(false)}
+        side="bottom"
+      >
+        <Suspense fallback={<div className="p-6 text-sm text-muted">Loading cart...</div>}>
           <CartPanel
             cart={cart}
             preview={pendingPreview}
@@ -839,61 +925,31 @@ export default function App() {
             onTabChange={setPanelTab}
             selectedOrderId={selectedOrderId}
             onSelectOrder={setSelectedOrderId}
+            loading={hydrating}
             busy={sending}
+            onCloseMobile={() => setShowMobileCart(false)}
           />
-        </div>
-      </div>
-
-      {/* Mobile Sidebar Drawer (focus trap + Esc + scrim + close button) */}
-      <Sheet
-        open={showMobileSidebar}
-        onClose={() => setShowMobileSidebar(false)}
-        title="Chats"
-        side="left"
-      >
-        <Sidebar
-          conversations={conversations}
-          activeConvId={activeConvId}
-          onSelectConversation={(id) => void handleSelectConversation(id)}
-          onNewChat={() => void handleNewChat()}
-        />
-      </Sheet>
-
-      {/* Mobile / Tablet Cart Drawer (bottom Sheet with drag handle) */}
-      <Sheet
-        open={showMobileCart}
-        onClose={() => setShowMobileCart(false)}
-        side="bottom"
-      >
-        <CartPanel
-          cart={cart}
-          preview={pendingPreview}
-          orders={orders}
-          userBudget={user.defaultBudget}
-          onUpdateQty={handleUpdateQty}
-          onClearCart={handleClearCart}
-          onQuickConfirm={(text) => void sendMessage(text)}
-          onCancelOrder={handleCancelOrder}
-          onScrollToConfirm={handleScrollToConfirm}
-          cartError={cartError}
-          activeTab={panelTab}
-          onTabChange={setPanelTab}
-          selectedOrderId={selectedOrderId}
-          onSelectOrder={setSelectedOrderId}
-          busy={sending}
-          onCloseMobile={() => setShowMobileCart(false)}
-        />
+        </Suspense>
       </Sheet>
 
       <ToastRegion items={toasts} onDismiss={dismissToast} />
 
       {showProfile && (
-        <ProfileModal
-          user={user}
-          onClose={() => setShowProfile(false)}
-          onSaved={(u) => setUser(u)}
-          onLogout={handleLogout}
-        />
+        <Suspense fallback={null}>
+          <ProfileModal
+            user={user}
+            onClose={() => setShowProfile(false)}
+            onSaved={(u) => {
+              setUser(u);
+              pushToast({
+                tone: 'success',
+                title: 'Profile saved',
+                description: `${u.diet.toUpperCase()} · ₹${u.defaultBudget} budget · ${u.city}`,
+              });
+            }}
+            onLogout={handleLogout}
+          />
+        </Suspense>
       )}
     </div>
   );

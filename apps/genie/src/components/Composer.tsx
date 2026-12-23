@@ -280,7 +280,9 @@ export function Composer({ value, onChange, onSend, disabled = false, voice }: C
             Enter to send · Shift+Enter for newline
           </span>
           {!voice.recognitionSupported ? (
-            <span className="truncate">Voice input unavailable in this browser.</span>
+            <span className="truncate text-muted">
+              Voice works in Chrome, Edge, or Safari — typing always works.
+            </span>
           ) : (
             <button
               type="button"

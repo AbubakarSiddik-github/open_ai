@@ -1,10 +1,11 @@
 import { MessageSquare, Plus } from 'lucide-react';
 import type { GenieConversation } from '../types';
-import { Button } from '../ui';
+import { Button, Skeleton } from '../ui';
 
 interface SidebarProps {
   conversations: GenieConversation[];
   activeConvId: string | null;
+  loading?: boolean;
   onSelectConversation: (id: string) => void;
   onNewChat: () => void;
 }
@@ -47,6 +48,7 @@ function groupConversations(
 export function Sidebar({
   conversations,
   activeConvId,
+  loading = false,
   onSelectConversation,
   onNewChat,
 }: SidebarProps) {
@@ -65,7 +67,15 @@ export function Sidebar({
         aria-label="Order conversations"
         className="flex-1 overflow-y-auto px-2.5 py-3 space-y-4"
       >
-        {groups.length === 0 ? (
+        {loading ? (
+          <div className="space-y-3 px-1" aria-label="Loading order history">
+            <Skeleton variant="line" className="w-16 h-3" />
+            <Skeleton variant="line" className="w-full h-9 rounded-input" />
+            <Skeleton variant="line" className="w-11/12 h-9 rounded-input" />
+            <Skeleton variant="line" className="w-20 h-3 mt-4" />
+            <Skeleton variant="line" className="w-full h-9 rounded-input" />
+          </div>
+        ) : groups.length === 0 ? (
           <div className="px-3 py-8 text-center space-y-2">
             <span className="h-10 w-10 rounded-card bg-canvas border border-border inline-flex items-center justify-center text-muted">
               <MessageSquare className="h-4 w-4" aria-hidden="true" />

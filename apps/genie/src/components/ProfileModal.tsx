@@ -1,8 +1,8 @@
-import { LogOut, ShieldCheck, X } from 'lucide-react';
+import { AlertCircle, Check, LogOut, ShieldCheck } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { updateProfile } from '../api';
 import { ALLERGEN_OPTIONS, CITIES, type DietType, type UserProfile } from '../types';
-import { useBodyScrollLock } from '../ui/useBodyScrollLock';
+import { Badge, Button, Chip, Dialog } from '../ui';
 
 interface ProfileModalProps {
   user: UserProfile;
@@ -11,16 +11,32 @@ interface ProfileModalProps {
   onLogout: () => void;
 }
 
+const DIET_OPTIONS: Array<{ value: DietType; label: string }> = [
+  { value: 'veg', label: 'Veg' },
+  { value: 'jain', label: 'Jain' },
+  { value: 'eggetarian', label: 'Egg' },
+  { value: 'nonveg', label: 'Non-veg' },
+];
+
+type ProfileFieldErrors = Partial<Record<'name' | 'budget' | 'address', string>>;
+
+const INPUT_CLASS = (hasError: boolean) =>
+  `w-full min-h-[44px] rounded-input border bg-surface px-3.5 py-2 text-[16px] sm:text-[15px] text-ink placeholder:text-placeholder transition focus:outline-none focus:ring-2 ${
+    hasError
+      ? 'border-danger focus:border-danger focus:ring-danger/20'
+      : 'border-[#D8CFC5] hover:border-[#B9AEA2] focus:border-brand-700 focus:ring-brand-700/20'
+  }`;
+
 export function ProfileModal({ user, onClose, onSaved, onLogout }: ProfileModalProps) {
   const [name, setName] = useState(user.name);
   const [city, setCity] = useState(user.city);
   const [address, setAddress] = useState(user.address);
   const [diet, setDiet] = useState<DietType>(user.diet);
   const [allergens, setAllergens] = useState<string[]>(user.allergens);
-  const [defaultBudget, setDefaultBudget] = useState(user.defaultBudget);
+  const [defaultBudget, setDefaultBudget] = useState(String(user.defaultBudget));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
-  useBodyScrollLock(true);
+  const [fieldErrors, setFieldErrors] = useState<ProfileFieldErrors>({});
 
   const toggleAllergen = (a: string) => {
     setAllergens((prev) => (prev.includes(a) ? prev.filter((x) => x !== a) : [...prev, a]));
@@ -28,16 +44,39 @@ export function ProfileModal({ user, onClose, onSaved, onLogout }: ProfileModalP
 
   const handleSave = async (e: FormEvent) => {
     e.preventDefault();
-    setSaving(true);
     setError('');
+
+    const errs: ProfileFieldErrors = {};
+    const trimmedName = name.trim();
+    const budgetNum = Number(defaultBudget);
+    if (!trimmedName) errs.name = 'Name is required.';
+    else if (trimmedName.length > 100) errs.name = 'Name must be 100 characters or fewer.';
+
+    if (!defaultBudget.trim() || !Number.isFinite(budgetNum) || !Number.isInteger(budgetNum)) {
+      errs.budget = 'Enter a whole number between ₹100 and ₹1,00,000.';
+    } else if (budgetNum < 100 || budgetNum > 100000) {
+      errs.budget = 'Budget must be between ₹100 and ₹1,00,000.';
+    }
+
+    if (address.trim().length > 300) {
+      errs.address = 'Address must be 300 characters or fewer.';
+    }
+
+    if (Object.keys(errs).length > 0) {
+      setFieldErrors(errs);
+      return;
+    }
+
+    setFieldErrors({});
+    setSaving(true);
     try {
       const updated = await updateProfile({
-        name,
+        name: trimmedName,
         city,
-        address,
+        address: address.trim(),
         diet,
         allergens,
-        defaultBudget: Number(defaultBudget) || 500,
+        defaultBudget: budgetNum,
       });
       onSaved(updated);
       onClose();
@@ -49,144 +88,203 @@ export function ProfileModal({ user, onClose, onSaved, onLogout }: ProfileModalP
   };
 
   return (
-    <div className="fixed inset-0 z-[60] bg-ink/45 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="bg-white w-full max-w-md rounded-2xl shadow-2xl border border-stone-200 overflow-hidden">
-        <div className="px-5 py-4 border-b border-stone-200 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <ShieldCheck className="h-5 w-5 text-orange-600" />
-            <h2 className="font-semibold text-stone-900">Your Profile & Guardrails</h2>
-          </div>
-          <button
-            onClick={onClose}
-            className="p-1.5 rounded-lg hover:bg-stone-100 text-stone-500"
+    <Dialog
+      open
+      onClose={() => !saving && onClose()}
+      title="Your safety shield & profile"
+      description="Diet and allergen rules are hard-enforced on the server before dishes enter your cart."
+      maxWidthClassName="max-w-lg"
+    >
+      <form onSubmit={handleSave} noValidate className="space-y-4">
+        {error && (
+          <div
+            role="alert"
+            className="rounded-input bg-red-50 border border-red-200 px-3 py-2.5 flex items-start gap-2 text-xs font-medium text-danger-text"
           >
-            <X className="h-4 w-4" />
-          </button>
+            <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-danger" aria-hidden="true" />
+            <span>{error}</span>
+          </div>
+        )}
+
+        <div>
+          <label htmlFor="profile-name" className="block text-sm font-medium text-ink mb-1">
+            Full name
+          </label>
+          <input
+            id="profile-name"
+            type="text"
+            autoComplete="name"
+            value={name}
+            onChange={(e) => {
+              setName(e.target.value);
+              setFieldErrors((p) => ({ ...p, name: undefined }));
+            }}
+            aria-invalid={Boolean(fieldErrors.name)}
+            aria-describedby={fieldErrors.name ? 'profile-name-err' : undefined}
+            className={INPUT_CLASS(Boolean(fieldErrors.name))}
+          />
+          {fieldErrors.name && (
+            <p id="profile-name-err" className="mt-1 text-[13px] font-medium text-danger-text">
+              {fieldErrors.name}
+            </p>
+          )}
         </div>
 
-        <form onSubmit={handleSave} className="p-5 space-y-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
           <div>
-            <label className="block text-xs font-medium text-stone-600 mb-1">Name</label>
+            <label htmlFor="profile-city" className="block text-sm font-medium text-ink mb-1">
+              City
+            </label>
+            <select
+              id="profile-city"
+              value={city}
+              onChange={(e) => setCity(e.target.value)}
+              className={INPUT_CLASS(false)}
+            >
+              {CITIES.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label htmlFor="profile-budget" className="block text-sm font-medium text-ink mb-1">
+              Default budget (₹)
+            </label>
             <input
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              className="w-full rounded-xl border border-stone-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-orange-500"
+              id="profile-budget"
+              type="number"
+              inputMode="numeric"
+              min={100}
+              max={100000}
+              value={defaultBudget}
+              onChange={(e) => {
+                setDefaultBudget(e.target.value);
+                setFieldErrors((p) => ({ ...p, budget: undefined }));
+              }}
+              aria-invalid={Boolean(fieldErrors.budget)}
+              aria-describedby={fieldErrors.budget ? 'profile-budget-err' : undefined}
+              className={`${INPUT_CLASS(Boolean(fieldErrors.budget))} tabular-nums`}
             />
+            {fieldErrors.budget && (
+              <p id="profile-budget-err" className="mt-1 text-[13px] font-medium text-danger-text">
+                {fieldErrors.budget}
+              </p>
+            )}
           </div>
+        </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-medium text-stone-600 mb-1">City</label>
-              <select
-                value={city}
-                onChange={(e) => setCity(e.target.value)}
-                className="w-full rounded-xl border border-stone-300 px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-orange-500"
-              >
-                {CITIES.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-stone-600 mb-1">Budget (₹)</label>
-              <input
-                type="number"
-                min={100}
-                max={100000}
-                value={defaultBudget}
-                onChange={(e) => setDefaultBudget(Number(e.target.value))}
-                className="w-full rounded-xl border border-stone-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-orange-500"
-              />
-            </div>
+        <div>
+          <label htmlFor="profile-address" className="block text-sm font-medium text-ink mb-1">
+            Delivery address
+          </label>
+          <input
+            id="profile-address"
+            type="text"
+            autoComplete="street-address"
+            value={address}
+            onChange={(e) => {
+              setAddress(e.target.value);
+              setFieldErrors((p) => ({ ...p, address: undefined }));
+            }}
+            aria-invalid={Boolean(fieldErrors.address)}
+            aria-describedby={fieldErrors.address ? 'profile-address-err' : undefined}
+            className={INPUT_CLASS(Boolean(fieldErrors.address))}
+          />
+          {fieldErrors.address && (
+            <p id="profile-address-err" className="mt-1 text-[13px] font-medium text-danger-text">
+              {fieldErrors.address}
+            </p>
+          )}
+        </div>
+
+        <fieldset className="space-y-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <legend className="text-sm font-medium text-ink">Diet</legend>
+            <Badge tone="success" dot>
+              Hard-enforced
+            </Badge>
           </div>
-
-          <div>
-            <label className="block text-xs font-medium text-stone-600 mb-1">Delivery address</label>
-            <input
-              value={address}
-              onChange={(e) => setAddress(e.target.value)}
-              className="w-full rounded-xl border border-stone-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-orange-500"
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-medium text-stone-600 mb-1">Diet (hard-enforced)</label>
-            <div className="grid grid-cols-4 gap-1.5">
-              {(['veg', 'jain', 'eggetarian', 'nonveg'] as const).map((d) => (
+          <div
+            role="radiogroup"
+            aria-label="Dietary preference"
+            className="grid grid-cols-4 gap-1 bg-canvas border border-border p-1 rounded-input"
+          >
+            {DIET_OPTIONS.map((opt) => {
+              const active = diet === opt.value;
+              return (
                 <button
+                  key={opt.value}
                   type="button"
-                  key={d}
-                  onClick={() => setDiet(d)}
-                  className={`py-1.5 rounded-lg text-xs font-medium border transition capitalize ${
-                    diet === d
-                      ? 'bg-brand-700 text-white border-brand-700'
-                      : 'bg-white text-stone-600 border-stone-200 hover:border-orange-300'
+                  role="radio"
+                  aria-checked={active}
+                  onClick={() => setDiet(opt.value)}
+                  className={`min-h-[44px] sm:min-h-[38px] rounded-[9px] text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-700 ${
+                    active
+                      ? 'bg-brand-700 text-white shadow-sm'
+                      : 'text-muted hover:text-ink hover:bg-surface'
                   }`}
                 >
-                  {d === 'eggetarian' ? 'Egg' : d}
+                  {opt.label}
                 </button>
-              ))}
-            </div>
+              );
+            })}
           </div>
+        </fieldset>
 
-          <div>
-            <label className="block text-xs font-medium text-stone-600 mb-1">
-              Blocked allergens (hard-enforced)
-            </label>
-            <div className="flex flex-wrap gap-1.5">
-              {ALLERGEN_OPTIONS.map((a) => (
-                <button
-                  type="button"
+        <fieldset className="space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <legend className="text-sm font-medium text-ink">Blocked allergens</legend>
+            <Badge tone="danger" dot>
+              Hard-enforced
+            </Badge>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+            {ALLERGEN_OPTIONS.map((a) => {
+              const active = allergens.includes(a);
+              return (
+                <Chip
                   key={a}
+                  tone={active ? 'danger' : 'neutral'}
+                  active={active}
+                  icon={
+                    active ? (
+                      <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    ) : (
+                      <ShieldCheck className="h-3.5 w-3.5 text-muted shrink-0" aria-hidden="true" />
+                    )
+                  }
                   onClick={() => toggleAllergen(a)}
-                  className={`px-2.5 py-1 rounded-full text-xs font-medium border transition ${
-                    allergens.includes(a)
-                      ? 'bg-red-600 text-white border-red-600'
-                      : 'bg-stone-50 text-stone-600 border-stone-200 hover:border-red-300'
-                  }`}
+                  className="capitalize justify-center"
                 >
                   {a.replace('_', ' ')}
-                </button>
-              ))}
-            </div>
+                </Chip>
+              );
+            })}
           </div>
+        </fieldset>
 
-          {error && (
-            <div className="rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs px-3 py-2">
-              {error}
-            </div>
-          )}
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-border">
+          <button
+            type="button"
+            onClick={onLogout}
+            className="min-h-[44px] sm:min-h-[36px] inline-flex items-center gap-1.5 px-2 text-xs font-semibold text-muted hover:text-danger-text transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-700 rounded"
+          >
+            <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Log out</span>
+          </button>
 
-          <div className="flex items-center justify-between pt-2 border-t border-stone-100">
-            <button
-              type="button"
-              onClick={onLogout}
-              className="flex items-center gap-1.5 text-xs font-medium text-stone-500 hover:text-red-600"
-            >
-              <LogOut className="h-3.5 w-3.5" />
-              Log out
-            </button>
-            <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={onClose}
-                className="px-4 py-2 rounded-xl text-xs font-medium text-stone-600 hover:bg-stone-100"
-              >
-                Cancel
-              </button>
-              <button
-                disabled={saving}
-                type="submit"
-                className="px-4 py-2 rounded-xl bg-brand-700 hover:bg-brand-800 text-white text-xs font-semibold disabled:opacity-60"
-              >
-                {saving ? 'Saving...' : 'Save profile'}
-              </button>
-            </div>
+          <div className="flex items-center gap-2">
+            <Button variant="secondary" disabled={saving} onClick={onClose}>
+              Cancel
+            </Button>
+            <Button type="submit" variant="primary" loading={saving}>
+              {saving ? 'Saving...' : 'Save profile'}
+            </Button>
           </div>
-        </form>
-      </div>
-    </div>
+        </div>
+      </form>
+    </Dialog>
   );
 }
