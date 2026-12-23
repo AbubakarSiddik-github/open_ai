@@ -19,7 +19,7 @@ const SIZE: Record<NonNullable<AvatarProps['size']>, string> = {
 };
 
 const TONE: Record<NonNullable<AvatarProps['tone']>, string> = {
-  brand: 'bg-brand-600 text-white',
+  brand: 'bg-brand-700 text-white',
   ink: 'bg-ink text-white',
   soft: 'bg-brand-100 text-brand-700',
 };

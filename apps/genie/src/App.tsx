@@ -360,7 +360,7 @@ export default function App() {
 
           <button
             onClick={() => setShowMobileCart(true)}
-            className="lg:hidden relative inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-orange-600 text-white text-xs font-semibold"
+            className="lg:hidden relative inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-brand-700 hover:bg-brand-800 text-white text-xs font-semibold"
           >
             <ShoppingBag className="h-3.5 w-3.5" />
             <span>{cart?.itemCount ?? 0}</span>
@@ -379,7 +379,7 @@ export default function App() {
           <div className="p-3 border-b border-stone-100">
             <button
               onClick={() => void handleNewChat()}
-              className="w-full py-2 px-3 rounded-xl bg-orange-50 hover:bg-orange-100 text-orange-700 text-xs font-semibold flex items-center justify-center gap-1.5 transition"
+              className="w-full py-2 px-3 rounded-xl bg-orange-50 hover:bg-orange-100 text-brand-700 text-xs font-semibold flex items-center justify-center gap-1.5 transition"
             >
               <MessageSquarePlus className="h-4 w-4" />
               New order chat
@@ -457,7 +457,7 @@ export default function App() {
                       <div
                         className={`rounded-2xl px-4 py-2.5 text-sm whitespace-pre-wrap leading-relaxed ${
                           msg.role === 'user'
-                            ? 'bg-orange-600 text-white rounded-tr-sm'
+                            ? 'bg-brand-700 text-white rounded-tr-sm'
                             : 'bg-white border border-stone-200 text-stone-800 rounded-tl-sm shadow-sm'
                         }`}
                       >
@@ -510,7 +510,7 @@ export default function App() {
                     <div className="flex gap-2 pt-1">
                       <button
                         onClick={() => void sendMessage('yes')}
-                        className="flex-1 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold"
+                        className="flex-1 py-2 rounded-xl bg-success-fill hover:bg-success-hover text-white text-xs font-semibold"
                       >
                         Yes, place order
                       </button>
@@ -540,7 +540,7 @@ export default function App() {
             className="shrink-0 border-t border-stone-200 bg-white p-3 sm:p-4 space-y-2"
           >
             {voice.listening && (
-              <div className="max-w-2xl mx-auto flex items-center gap-2 text-xs text-orange-700 bg-orange-50 border border-orange-200 rounded-xl px-3 py-1.5">
+              <div className="max-w-2xl mx-auto flex items-center gap-2 text-xs text-brand-700 bg-orange-50 border border-orange-200 rounded-xl px-3 py-1.5">
                 <span className="h-2 w-2 rounded-full bg-red-500 animate-pulse" />
                 <span className="font-medium">Listening ({voice.voiceLang}):</span>
                 <span className="truncate italic">
@@ -600,7 +600,7 @@ export default function App() {
                   }
                   className={`p-2.5 rounded-xl border transition shrink-0 ${
                     voice.speakReplies
-                      ? 'bg-orange-50 text-orange-700 border-orange-300'
+                      ? 'bg-orange-50 text-brand-700 border-orange-300'
                       : 'bg-stone-50 text-stone-500 border-stone-200 hover:bg-stone-100'
                   }`}
                 >
@@ -615,7 +615,7 @@ export default function App() {
               <button
                 type="submit"
                 disabled={sending || !input.trim()}
-                className="px-4 py-2.5 rounded-xl bg-orange-600 hover:bg-orange-700 text-white text-sm font-semibold inline-flex items-center gap-1.5 disabled:opacity-50 shrink-0"
+                className="px-4 py-2.5 rounded-xl bg-brand-700 hover:bg-brand-800 text-white text-sm font-semibold inline-flex items-center gap-1.5 disabled:opacity-50 shrink-0"
               >
                 <Send className="h-4 w-4" />
                 <span className="hidden sm:inline">Send</span>

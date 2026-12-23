@@ -50,7 +50,7 @@ export function UiKitPage() {
 
       <main className="max-w-5xl mx-auto p-6 space-y-8">
         <section className="space-y-3">
-          <h1 className="text-3xl font-bold tracking-tight">Twiggy Genie Design Primitives</h1>
+          <h1 className="text-3xl font-bold tracking-[-0.02em]">Twiggy Genie Design Primitives</h1>
           <p className="text-base text-muted max-w-2xl">
             Bundled Plus Jakarta Sans + JetBrains Mono (trace only), warm cream canvas (`#FBF7F2`),
             ink text (`#1F1A17`), WCAG AA contrast, soft shadows, and 44px mobile tap targets.
@@ -67,13 +67,17 @@ export function UiKitPage() {
               ['brand-500', 'bg-brand-500', '#F97316'],
               ['brand-600', 'bg-brand-600', '#EA580C'],
               ['brand-700', 'bg-brand-700', '#C2410C'],
+              ['brand-800', 'bg-brand-800', '#9A3412'],
               ['canvas', 'bg-canvas border border-border', '#FBF7F2'],
               ['surface', 'bg-surface border border-border', '#FFFFFF'],
               ['ink', 'bg-ink', '#1F1A17'],
               ['muted', 'bg-muted', '#6B625B'],
+              ['placeholder', 'bg-placeholder', '#766C64'],
               ['success', 'bg-success', '#0E9F6E'],
+              ['success-fill', 'bg-success-fill', '#047857'],
               ['veg', 'bg-veg', '#16A34A'],
               ['danger', 'bg-danger', '#DC2626'],
+              ['danger-text', 'bg-danger-text', '#B91C1C'],
             ].map(([name, cls, hex]) => (
               <div key={name} className="space-y-1.5">
                 <div className={`h-11 rounded-input ${cls}`} />
@@ -92,7 +96,7 @@ export function UiKitPage() {
             <BrandMark size="md" />
             <BrandMark size="lg" />
             <BrandMark size="md" iconOnly />
-            <div className="bg-brand-600 px-4 py-3 rounded-card">
+            <div className="bg-brand-700 px-4 py-3 rounded-card">
               <BrandMark size="lg" tone="dark" />
             </div>
           </div>
@@ -103,6 +107,7 @@ export function UiKitPage() {
           <h2 className="text-lg font-bold">Button & IconButton</h2>
           <div className="flex flex-wrap items-center gap-3">
             <Button variant="primary">Place order · ₹760</Button>
+            <Button variant="success">Yes, place order</Button>
             <Button variant="secondary">Not yet</Button>
             <Button variant="ghost">Cancel</Button>
             <Button variant="danger">Clear cart</Button>
@@ -190,14 +195,22 @@ export function UiKitPage() {
             <span className="text-sm font-bold tabular-nums">₹{qty * 272}</span>
           </div>
           <div className="flex flex-wrap items-center gap-3">
-            {['South Indian', 'North Indian', 'Biryani', 'Chinese', 'Street Food', 'Desserts', 'Italian', 'Healthy'].map(
-              (c) => (
-                <div key={c} className="flex flex-col items-center gap-1">
-                  <FoodTile cuisine={c} size="md" />
-                  <span className="text-[11px] text-muted">{c}</span>
-                </div>
-              )
-            )}
+            {[
+              'South Indian',
+              'North Indian',
+              'Biryani',
+              'Chinese',
+              'Street Food',
+              'Desserts',
+              'Italian',
+              'Healthy',
+              'Seafood',
+            ].map((c) => (
+              <div key={c} className="flex flex-col items-center gap-1">
+                <FoodTile cuisine={c} size="md" />
+                <span className="text-[11px] text-muted">{c}</span>
+              </div>
+            ))}
           </div>
         </Card>
 

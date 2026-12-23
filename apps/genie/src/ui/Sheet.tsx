@@ -1,6 +1,8 @@
 import { X } from 'lucide-react';
 import { useEffect, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { IconButton } from './IconButton';
+import { useBodyScrollLock } from './useBodyScrollLock';
 
 export interface SheetProps {
   open: boolean;
@@ -19,6 +21,8 @@ export function Sheet({
   children,
   className = '',
 }: SheetProps) {
+  useBodyScrollLock(open);
+
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
@@ -28,7 +32,7 @@ export function Sheet({
     return () => window.removeEventListener('keydown', onKey);
   }, [open, onClose]);
 
-  if (!open) return null;
+  if (!open || typeof document === 'undefined') return null;
 
   const containerAlign =
     side === 'left'
@@ -44,9 +48,9 @@ export function Sheet({
         ? 'h-full w-[380px] max-w-[92vw] rounded-l-sheet'
         : 'w-full max-h-[86dvh] rounded-t-sheet md:h-full md:max-h-none md:w-[380px] md:rounded-t-none md:rounded-l-sheet';
 
-  return (
+  return createPortal(
     <div
-      className={`fixed inset-0 z-50 flex ${containerAlign} bg-ink/40 backdrop-blur-[2px] transition-opacity duration-200`}
+      className={`fixed inset-0 z-[60] flex ${containerAlign} bg-ink/40 backdrop-blur-[2px] transition-opacity duration-200`}
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -72,6 +76,7 @@ export function Sheet({
         )}
         <div className="flex-1 overflow-y-auto safe-pb">{children}</div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

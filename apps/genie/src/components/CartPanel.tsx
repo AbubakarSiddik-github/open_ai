@@ -63,7 +63,7 @@ export function CartPanel({
             <ShoppingBag className="h-3.5 w-3.5" />
             Cart
             {cart && cart.itemCount > 0 && (
-              <span className="bg-orange-600 text-white rounded-full px-1.5 text-[10px]">
+              <span className="bg-brand-700 text-white rounded-full px-1.5 text-[10px]">
                 {cart.itemCount}
               </span>
             )}
@@ -235,7 +235,7 @@ export function CartPanel({
                     <button
                       disabled={busy}
                       onClick={() => onQuickConfirm('yes')}
-                      className="flex-1 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold disabled:opacity-50"
+                      className="flex-1 py-1.5 rounded-lg bg-success-fill hover:bg-success-hover text-white text-xs font-semibold disabled:opacity-50"
                     >
                       {preview.requiresHighValueConfirmation && preview.highValueSecondPromptSent
                         ? 'Yes, confirm > ₹2,000'

@@ -21,9 +21,9 @@ const ICON_SIZE: Record<NonNullable<BrandMarkProps['size']>, string> = {
 };
 
 const WORD_SIZE: Record<NonNullable<BrandMarkProps['size']>, string> = {
-  sm: 'text-sm',
-  md: 'text-base',
-  lg: 'text-xl',
+  sm: 'text-sm tracking-normal',
+  md: 'text-base tracking-normal',
+  lg: 'text-xl tracking-[-0.015em]',
 };
 
 export function BrandMark({
@@ -54,7 +54,7 @@ export function BrandMark({
       </span>
       {!iconOnly && (
         <span className="inline-flex items-center gap-1.5 leading-none">
-          <span className={`${WORD_SIZE[size]} font-bold tracking-tight ${wordTone}`}>
+          <span className={`${WORD_SIZE[size]} font-bold ${wordTone}`}>
             Twiggy
           </span>
           {showPill && (

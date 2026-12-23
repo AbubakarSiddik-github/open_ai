@@ -54,9 +54,9 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
   return (
     <div className="min-h-screen bg-gradient-to-br from-orange-50 via-stone-50 to-amber-50 flex items-center justify-center p-4">
       <div className="w-full max-w-md bg-white rounded-2xl shadow-xl border border-stone-200 overflow-hidden">
-        <div className="bg-brand-600 px-6 py-5 text-white">
+        <div className="bg-brand-700 px-6 py-5 text-white">
           <BrandMark size="lg" tone="dark" />
-          <p className="text-brand-100 text-xs mt-1.5">Safe AI food ordering across 6 Indian cities</p>
+          <p className="text-brand-100 text-xs mt-1.5">Safe, smart food ordering across 6 Indian cities</p>
         </div>
 
         <div className="p-6">
@@ -180,7 +180,7 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
                         onClick={() => setDiet(d)}
                         className={`py-1.5 rounded-lg text-xs font-medium border transition capitalize ${
                           diet === d
-                            ? 'bg-orange-600 text-white border-orange-600'
+                            ? 'bg-brand-700 text-white border-brand-700'
                             : 'bg-white text-stone-600 border-stone-200 hover:border-orange-300'
                         }`}
                       >
@@ -223,7 +223,7 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
             <button
               disabled={loading}
               type="submit"
-              className="w-full py-2.5 rounded-xl bg-orange-600 hover:bg-orange-700 text-white text-sm font-semibold transition disabled:opacity-60"
+              className="w-full py-2.5 rounded-xl bg-brand-700 hover:bg-brand-800 text-white text-sm font-semibold transition disabled:opacity-60"
             >
               {loading ? 'Please wait...' : mode === 'signup' ? 'Create account & start ordering' : 'Log in'}
             </button>

@@ -15,7 +15,7 @@ const TONE: Record<NonNullable<BadgeProps['tone']>, string> = {
   indigo: 'bg-indigo-50 text-indigo-800',
   warning: 'bg-warning-bg text-warning',
   success: 'bg-emerald-50 text-[#065F46]',
-  danger: 'bg-red-50 text-danger',
+  danger: 'bg-red-50 text-danger-text',
   dark: 'bg-ink text-white',
 };
 

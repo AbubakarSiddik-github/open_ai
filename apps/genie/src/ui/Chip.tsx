@@ -14,17 +14,17 @@ const TONE: Record<NonNullable<ChipProps['tone']>, string> = {
   brand: 'bg-brand-50 text-brand-700 border border-brand-200',
   success: 'bg-emerald-50 text-[#065F46] border border-emerald-200',
   warning: 'bg-warning-bg text-warning border border-amber-200',
-  danger: 'bg-red-50 text-danger border border-red-200',
+  danger: 'bg-red-50 text-danger-text border border-red-200',
   shield: 'bg-surface text-ink border border-border shadow-sm',
 };
 
 const ACTIVE_TONE: Record<NonNullable<ChipProps['tone']>, string> = {
   neutral: 'bg-ink text-white border border-ink',
-  brand: 'bg-brand-600 text-white border border-brand-600',
-  success: 'bg-success text-white border border-success',
+  brand: 'bg-brand-700 text-white border border-brand-700',
+  success: 'bg-success-fill text-white border border-success-fill',
   warning: 'bg-warning text-white border border-warning',
   danger: 'bg-danger text-white border border-danger',
-  shield: 'bg-brand-600 text-white border border-brand-600',
+  shield: 'bg-brand-700 text-white border border-brand-700',
 };
 
 export function Chip({

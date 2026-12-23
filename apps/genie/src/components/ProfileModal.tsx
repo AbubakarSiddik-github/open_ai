@@ -2,6 +2,7 @@ import { LogOut, ShieldCheck, X } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { updateProfile } from '../api';
 import { ALLERGEN_OPTIONS, CITIES, type DietType, type UserProfile } from '../types';
+import { useBodyScrollLock } from '../ui/useBodyScrollLock';
 
 interface ProfileModalProps {
   user: UserProfile;
@@ -19,6 +20,7 @@ export function ProfileModal({ user, onClose, onSaved, onLogout }: ProfileModalP
   const [defaultBudget, setDefaultBudget] = useState(user.defaultBudget);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  useBodyScrollLock(true);
 
   const toggleAllergen = (a: string) => {
     setAllergens((prev) => (prev.includes(a) ? prev.filter((x) => x !== a) : [...prev, a]));
@@ -47,7 +49,7 @@ export function ProfileModal({ user, onClose, onSaved, onLogout }: ProfileModalP
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-[60] bg-ink/45 backdrop-blur-sm flex items-center justify-center p-4">
       <div className="bg-white w-full max-w-md rounded-2xl shadow-2xl border border-stone-200 overflow-hidden">
         <div className="px-5 py-4 border-b border-stone-200 flex items-center justify-between">
           <div className="flex items-center gap-2">
@@ -119,7 +121,7 @@ export function ProfileModal({ user, onClose, onSaved, onLogout }: ProfileModalP
                   onClick={() => setDiet(d)}
                   className={`py-1.5 rounded-lg text-xs font-medium border transition capitalize ${
                     diet === d
-                      ? 'bg-orange-600 text-white border-orange-600'
+                      ? 'bg-brand-700 text-white border-brand-700'
                       : 'bg-white text-stone-600 border-stone-200 hover:border-orange-300'
                   }`}
                 >
@@ -177,7 +179,7 @@ export function ProfileModal({ user, onClose, onSaved, onLogout }: ProfileModalP
               <button
                 disabled={saving}
                 type="submit"
-                className="px-4 py-2 rounded-xl bg-orange-600 hover:bg-orange-700 text-white text-xs font-semibold disabled:opacity-60"
+                className="px-4 py-2 rounded-xl bg-brand-700 hover:bg-brand-800 text-white text-xs font-semibold disabled:opacity-60"
               >
                 {saving ? 'Saving...' : 'Save profile'}
               </button>

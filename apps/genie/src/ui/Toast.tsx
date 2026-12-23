@@ -12,7 +12,7 @@ const STYLE: Record<ToastItem['tone'], { wrap: string; icon: typeof Info }> = {
   info: { wrap: 'bg-surface border-border text-ink', icon: Info },
   success: { wrap: 'bg-emerald-50 border-emerald-200 text-[#065F46]', icon: CheckCircle2 },
   warning: { wrap: 'bg-warning-bg border-amber-200 text-warning', icon: AlertTriangle },
-  danger: { wrap: 'bg-red-50 border-red-200 text-danger', icon: XCircle },
+  danger: { wrap: 'bg-red-50 border-red-200 text-danger-text', icon: XCircle },
 };
 
 export function Toast({
@@ -60,7 +60,7 @@ export function ToastRegion({
 }) {
   if (items.length === 0) return null;
   return (
-    <div className="fixed bottom-4 right-4 z-[60] flex flex-col gap-2 w-[320px] max-w-[calc(100vw-2rem)] pointer-events-none">
+    <div className="fixed bottom-4 right-4 z-[70] flex flex-col gap-2 w-[320px] max-w-[calc(100vw-2rem)] pointer-events-none">
       {items.map((item) => (
         <div key={item.id} className="pointer-events-auto">
           <Toast item={item} onDismiss={onDismiss} />

@@ -18,10 +18,10 @@ export function Markdown({ content, className = '' }: MarkdownProps) {
         skipHtml
         components={{
           h1: ({ children }) => (
-            <h1 className="text-xl font-bold text-ink tracking-tight mt-3 first:mt-0">{children}</h1>
+            <h1 className="text-xl font-bold text-ink tracking-[-0.015em] mt-3 first:mt-0">{children}</h1>
           ),
           h2: ({ children }) => (
-            <h2 className="text-lg font-bold text-ink tracking-tight mt-3 first:mt-0">{children}</h2>
+            <h2 className="text-lg font-bold text-ink tracking-[-0.01em] mt-3 first:mt-0">{children}</h2>
           ),
           h3: ({ children }) => (
             <h3 className="text-base font-bold text-ink mt-2.5 first:mt-0">{children}</h3>

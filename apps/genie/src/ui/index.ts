@@ -13,3 +13,4 @@ export { Skeleton, type SkeletonProps } from './Skeleton';
 export { Stepper, type StepperProps } from './Stepper';
 export { Toast, ToastRegion, type ToastItem } from './Toast';
 export { VegMark, type VegMarkProps } from './VegMark';
+export { useBodyScrollLock } from './useBodyScrollLock';

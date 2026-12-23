@@ -32,7 +32,7 @@ export function ToolTrace({ traces, activeTool }: ToolTraceProps) {
           {errorCount > 0 ? ` (${errorCount} blocked/error)` : ''}
         </span>
         {activeTool && (
-          <span className="ml-1 inline-flex items-center gap-1 text-orange-600 animate-pulse">
+          <span className="ml-1 inline-flex items-center gap-1 text-brand-700 animate-pulse">
             • running {activeTool.toolName}...
           </span>
         )}

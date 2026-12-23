@@ -22,11 +22,11 @@
 
   input::placeholder,
   textarea::placeholder {
-    color: #857b73;
+    color: #766c64;
   }
 
   :focus-visible {
-    outline: 2px solid #ea580c;
+    outline: 2px solid #c2410c;
     outline-offset: 2px;
   }
 }

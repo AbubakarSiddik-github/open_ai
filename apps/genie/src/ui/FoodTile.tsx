@@ -1,6 +1,8 @@
 import {
+  ChefHat,
   Coffee,
   Cookie,
+  Fish,
   Flame,
   IceCreamBowl,
   Pizza,
@@ -22,14 +24,15 @@ const CUISINE_STYLES: Array<{
   iconColor: string;
   icon: LucideIcon;
 }> = [
-  { match: /south/i, bg: 'from-amber-100 to-orange-200', iconColor: 'text-orange-700', icon: Coffee },
+  { match: /south/i, bg: 'from-amber-100 to-orange-200', iconColor: 'text-orange-800', icon: Coffee },
   { match: /north|mughlai|punjabi|tandoor/i, bg: 'from-orange-100 to-red-200', iconColor: 'text-red-700', icon: Flame },
-  { match: /biryani|hyderabadi/i, bg: 'from-yellow-100 to-amber-200', iconColor: 'text-amber-800', icon: Flame },
+  { match: /biryani|hyderabadi/i, bg: 'from-yellow-100 to-amber-200', iconColor: 'text-amber-800', icon: ChefHat },
   { match: /chinese|asian|noodle|thai/i, bg: 'from-rose-100 to-orange-100', iconColor: 'text-rose-700', icon: Soup },
   { match: /street|chaat|snack/i, bg: 'from-lime-100 to-amber-200', iconColor: 'text-amber-800', icon: Cookie },
   { match: /dessert|sweet|bakery|ice/i, bg: 'from-pink-100 to-rose-200', iconColor: 'text-pink-700', icon: IceCreamBowl },
   { match: /italian|pizza|continental/i, bg: 'from-red-100 to-orange-200', iconColor: 'text-red-700', icon: Pizza },
   { match: /salad|healthy|jain/i, bg: 'from-emerald-100 to-teal-100', iconColor: 'text-emerald-800', icon: Salad },
+  { match: /sea|fish|coastal/i, bg: 'from-sky-100 to-cyan-200', iconColor: 'text-sky-800', icon: Fish },
 ];
 
 const SIZE_BOX: Record<NonNullable<FoodTileProps['size']>, string> = {

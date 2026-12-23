@@ -9,8 +9,8 @@ export interface IconButtonProps extends ButtonHTMLAttributes<HTMLButtonElement>
 const VARIANT: Record<NonNullable<IconButtonProps['variant']>, string> = {
   ghost: 'bg-transparent text-muted hover:bg-brand-50 hover:text-ink',
   secondary: 'bg-surface text-ink border border-border hover:bg-canvas shadow-sm',
-  primary: 'bg-brand-600 text-white hover:bg-brand-700 shadow-sm',
-  danger: 'bg-red-50 text-danger border border-red-200 hover:bg-red-100',
+  primary: 'bg-brand-700 text-white hover:bg-brand-800 shadow-sm',
+  danger: 'bg-red-50 text-danger-text border border-red-200 hover:bg-red-100',
 };
 
 const SIZE: Record<NonNullable<IconButtonProps['size']>, string> = {
