@@ -1341,4 +1341,145 @@ describe('Phase 4 — Genie agent code-level gate & persistence', () => {
       await new Promise<void>((r) => server.close(() => r()));
     }
   });
+
+  it('supports MCP add_to_cart replaceCart: true while keeping guardrails enforced', async () => {
+    const authRepo = new FakeAuthRepo();
+    const commerceRepo = new FakeCommerceRepo();
+    const genieRepo = new InMemoryGenieRepository();
+    const logger = new InMemoryGuardrailLogger();
+    const ctx = createServerContext({ authRepo, commerceRepo, genieRepo, guardrailLogger: logger, orderStepSeconds: 60 });
+    const server = ctx.app.listen(0);
+    await new Promise<void>((r) => server.once('listening', r));
+    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+
+    try {
+      const tokRes = await fetch(`${base}/api/eval/token`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ diet: 'veg', allergens: [], city: 'Bengaluru', budget: 500 }),
+      });
+      const { token } = (await tokRes.json()) as { token: string };
+      const user = (await authRepo.findUserByToken(token))!;
+      const conv = await genieRepo.createConversation(user.id, 'ReplaceCart Test');
+
+      await ctx.commerceService.addToCart(user, 'D0001', 1, false, 'R001');
+
+      // replaceCart: true switches R001 -> R002 cleanly
+      const events: GenieStreamEvent[] = [];
+      await runGenieTurn({
+        user,
+        bearerToken: token,
+        conversationId: conv.id,
+        userMessage: 'yes switch to R002',
+        mcpUrl: `${base}/mcp`,
+        modelOverride: makeMultiToolThenTextModel(
+          [
+            { toolName: 'add_to_cart', input: { restaurantId: 'R002', dishId: 'D0099', quantity: 1, replaceCart: true } },
+            // Guardrail still blocks non-veg dish even with replaceCart: true!
+            { toolName: 'add_to_cart', input: { restaurantId: 'R001', dishId: 'D0005', quantity: 1, replaceCart: true } },
+          ],
+          'Switched to Spicy Vada Pav from R002.'
+        ),
+        genieRepo,
+        commerceService: ctx.commerceService,
+        guardrailLogger: logger,
+        onEvent: (e) => events.push(e),
+      });
+
+      const traces = events
+        .filter((e): e is Extract<GenieStreamEvent, { type: 'tool_result' }> => e.type === 'tool_result')
+        .map((e) => e.trace);
+
+      assert.equal(traces[0].isError, false);
+      assert.equal(traces[1].isError, true);
+      assert.equal(traces[1].errorCode, 'DIET_CONFLICT');
+
+      const finalCart = await ctx.commerceService.viewCart(user);
+      assert.equal(finalCart.restaurant?.id, 'R002');
+      assert.equal(finalCart.items[0].dishId, 'D0099');
+    } finally {
+      ctx.simulator.stopAll();
+      await new Promise<void>((r) => server.close(() => r()));
+    }
+  });
+
+  it('clears persisted pendingPreview on REST cart edits (PATCH/DELETE) so reloads never show stale previews', async () => {
+    const authRepo = new FakeAuthRepo();
+    const commerceRepo = new FakeCommerceRepo();
+    const genieRepo = new InMemoryGenieRepository();
+    const logger = new InMemoryGuardrailLogger();
+    const ctx = createServerContext({ authRepo, commerceRepo, genieRepo, guardrailLogger: logger, orderStepSeconds: 60 });
+    const server = ctx.app.listen(0);
+    await new Promise<void>((r) => server.once('listening', r));
+    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+
+    try {
+      const tokRes = await fetch(`${base}/api/eval/token`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ diet: 'veg', allergens: [], city: 'Bengaluru', budget: 500 }),
+      });
+      const { token } = (await tokRes.json()) as { token: string };
+      const user = (await authRepo.findUserByToken(token))!;
+      const conv = await genieRepo.createConversation(user.id, 'Stale Preview Test');
+
+      await ctx.commerceService.addToCart(user, 'D0001', 1, false, 'R001');
+      await genieRepo.updatePendingPreview(user.id, conv.id, {
+        confirmationId: 'conf_stale_1',
+        expiresAt: new Date(Date.now() + 600_000).toISOString(),
+        restaurantId: 'R001',
+        restaurantName: 'Spicy Dosa Hub',
+        cartHash: 'h1',
+        subtotal: 250,
+        deliveryFee: 30,
+        taxes: 13,
+        totalAmount: 293,
+        etaMinutes: 20,
+        overBudget: false,
+        requiresHighValueConfirmation: false,
+        warnings: [],
+        items: [{ dishId: 'D0001', name: 'Mysore Masala Dosa', quantity: 1, unitPrice: 250, lineTotal: 250 }],
+        previewedAtMessageCount: 1,
+        highValueSecondPromptSent: false,
+      });
+
+      // PATCH qty 1 -> 2 must clear pendingPreview in repo
+      const patchRes = await fetch(`${base}/api/cart/items/D0001`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ quantity: 2 }),
+      });
+      assert.equal(patchRes.status, 200);
+      assert.equal((await genieRepo.getConversation(user.id, conv.id))?.pendingPreview, null);
+
+      // Re-seed preview, then DELETE /api/cart must also clear it
+      await genieRepo.updatePendingPreview(user.id, conv.id, {
+        confirmationId: 'conf_stale_2',
+        expiresAt: new Date(Date.now() + 600_000).toISOString(),
+        restaurantId: 'R001',
+        restaurantName: 'Spicy Dosa Hub',
+        cartHash: 'h2',
+        subtotal: 500,
+        deliveryFee: 0,
+        taxes: 25,
+        totalAmount: 525,
+        etaMinutes: 20,
+        overBudget: true,
+        requiresHighValueConfirmation: false,
+        warnings: [],
+        items: [{ dishId: 'D0001', name: 'Mysore Masala Dosa', quantity: 2, unitPrice: 250, lineTotal: 500 }],
+        previewedAtMessageCount: 1,
+        highValueSecondPromptSent: false,
+      });
+      const delRes = await fetch(`${base}/api/cart`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      assert.equal(delRes.status, 200);
+      assert.equal((await genieRepo.getConversation(user.id, conv.id))?.pendingPreview, null);
+    } finally {
+      ctx.simulator.stopAll();
+      await new Promise<void>((r) => server.close(() => r()));
+    }
+  });
 });

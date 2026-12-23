@@ -1,5 +1,6 @@
 import { Router, type RequestHandler } from 'express';
 import { z } from 'zod';
+import type { GenieRepository } from '../genie/repository.js';
 import { AppError } from '../lib/errors.js';
 import type { CommerceService } from '../services/commerceService.js';
 
@@ -15,7 +16,8 @@ const updateItemSchema = z.object({
 
 export function createCartRouter(
   commerceService: CommerceService,
-  requireAuth: RequestHandler
+  requireAuth: RequestHandler,
+  genieRepo?: GenieRepository
 ): Router {
   const router = Router();
   router.use(requireAuth);
@@ -46,6 +48,7 @@ export function createCartRouter(
         parsed.data.quantity,
         parsed.data.replaceCart
       );
+      await genieRepo?.clearPendingPreviewsForUser(req.user!.id);
       res.status(201).json({ cart });
     } catch (err) {
       next(err);
@@ -68,6 +71,7 @@ export function createCartRouter(
         req.params.dishId,
         parsed.data.quantity
       );
+      await genieRepo?.clearPendingPreviewsForUser(req.user!.id);
       res.json({ cart });
     } catch (err) {
       next(err);
@@ -77,6 +81,7 @@ export function createCartRouter(
   router.delete('/items/:dishId', async (req, res, next) => {
     try {
       const cart = await commerceService.removeCartItem(req.user!, req.params.dishId);
+      await genieRepo?.clearPendingPreviewsForUser(req.user!.id);
       res.json({ cart });
     } catch (err) {
       next(err);
@@ -86,6 +91,7 @@ export function createCartRouter(
   router.delete('/', async (req, res, next) => {
     try {
       const cart = await commerceService.clearCart(req.user!);
+      await genieRepo?.clearPendingPreviewsForUser(req.user!.id);
       res.json({ cart });
     } catch (err) {
       next(err);

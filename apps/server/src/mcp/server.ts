@@ -439,7 +439,7 @@ export function createTwiggyMcpServer(ctx: McpServerContext): McpServer {
     {
       title: 'Add / Update Cart Item',
       description:
-        'Add or update a dish in the authenticated user cart. mode="add" (default) increments quantity (1-50); mode="set" replaces quantity (0 removes the item). Enforces allergen, diet, closed-restaurant, and dish/restaurant match guardrails in code for add/set with quantity > 0.',
+        'Add or update a dish in the authenticated user cart. mode="add" (default) increments quantity (1-50); mode="set" replaces quantity (0 removes the item). Pass replaceCart=true only when the user explicitly agreed to switch restaurants and clear the previous cart. Enforces allergen, diet, closed-restaurant, and dish/restaurant match guardrails in code for add/set with quantity > 0.',
       inputSchema: {
         restaurantId: z.string().min(1).describe('Restaurant ID matching the dish, e.g. R001'),
         dishId: z.string().min(1).describe('Dish ID to add or update, e.g. D0001'),
@@ -454,6 +454,11 @@ export function createTwiggyMcpServer(ctx: McpServerContext): McpServer {
           .optional()
           .default('add')
           .describe('Optional: "add" (default) adds to existing quantity; "set" replaces quantity (0 removes)'),
+        replaceCart: z
+          .boolean()
+          .optional()
+          .default(false)
+          .describe('Optional: true to clear an existing cart from a different restaurant and add this item (only after user agrees)'),
       },
       outputSchema: cartOutputSchema,
       annotations: {
@@ -480,7 +485,7 @@ export function createTwiggyMcpServer(ctx: McpServerContext): McpServer {
           user,
           args.dishId,
           args.quantity,
-          false,
+          Boolean(args.replaceCart),
           args.restaurantId,
           mode
         );

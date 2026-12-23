@@ -16,7 +16,7 @@ AI-ready food delivery platform built for the **India AI Open (Round 2)**: a Com
 | **Commerce API + `/mcp` + Genie Backend** | https://twiggy-server-014v.onrender.com |
 | **MCP Endpoint** | https://twiggy-server-014v.onrender.com/mcp |
 | **Health Check** | https://twiggy-server-014v.onrender.com/health |
-| **Genie Web UI** | https://open-5dry10av1-1ep23ec111usiddik331-3606s-projects.vercel.app |
+| **Genie Web UI** | https://open-ai-ebon.vercel.app |
 
 > **Cold-start strategy:** `render.yaml` defaults to `free` for previewing. Because free Render instances spin down after 15 minutes of inactivity and automated hidden tests hit `/api/eval/token` and `/mcp` directly, switch to the **`starter`** plan (always-on) **or** configure an uptime monitor to ping `GET /health` every 10 minutes.
 

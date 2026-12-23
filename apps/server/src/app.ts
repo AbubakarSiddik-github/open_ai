@@ -99,7 +99,7 @@ export function createServerContext(deps: AppDependencies = {}): ServerContext {
 
   // M2: Commerce API
   app.use('/api/restaurants', createRestaurantsRouter(commerceService, optionalAuth));
-  app.use('/api/cart', createCartRouter(commerceService, requireAuth));
+  app.use('/api/cart', createCartRouter(commerceService, requireAuth, genieRepo));
   app.use('/api/orders', createOrdersRouter(commerceService, simulator, requireAuth));
 
   // M3: Remote Streamable HTTP MCP Server (stateless, per-user Bearer auth)

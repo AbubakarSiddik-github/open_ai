@@ -17,6 +17,8 @@ export interface GenieRepository {
     conversationId: string,
     preview: PendingPreviewState | null
   ): Promise<void>;
+  /** Clear pendingPreview across all conversations for a user (used when cart changes via REST). */
+  clearPendingPreviewsForUser(userId: string): Promise<void>;
   updateConversationTitle(userId: string, conversationId: string, title: string): Promise<void>;
   listMessages(conversationId: string): Promise<GenieMessageRecord[]>;
   appendMessage(input: {
@@ -135,6 +137,15 @@ export class PostgresGenieRepository implements GenieRepository {
        SET pending_preview_json = $3::jsonb, updated_at = now()
        WHERE id = $1 AND user_id = $2`,
       [conversationId, userId, preview ? JSON.stringify(preview) : null]
+    );
+  }
+
+  async clearPendingPreviewsForUser(userId: string): Promise<void> {
+    await this.poolGetter().query(
+      `UPDATE genie_conversations
+       SET pending_preview_json = NULL, updated_at = now()
+       WHERE user_id = $1 AND pending_preview_json IS NOT NULL`,
+      [userId]
     );
   }
 
@@ -284,6 +295,16 @@ export class InMemoryGenieRepository implements GenieRepository {
     if (!c || c.userId !== userId) return;
     c.pendingPreview = preview ? structuredClone(preview) : null;
     c.updatedAt = new Date().toISOString();
+  }
+
+  async clearPendingPreviewsForUser(userId: string): Promise<void> {
+    const now = new Date().toISOString();
+    for (const c of this.conversations.values()) {
+      if (c.userId === userId && c.pendingPreview !== null) {
+        c.pendingPreview = null;
+        c.updatedAt = now;
+      }
+    }
   }
 
   async updateConversationTitle(
