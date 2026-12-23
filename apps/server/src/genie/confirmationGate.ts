@@ -11,6 +11,14 @@ export interface GateCheckResult {
   message?: string;
   hint?: string;
   updatedPreview?: PendingPreviewState | null;
+  /**
+   * When set, agent.ts must defer setting highValueSecondPromptSent=true until AFTER
+   * the assistant message delivering this prompt completes and is persisted atomically.
+   */
+  pendingHighValuePrompt?: {
+    confirmationId: string;
+    cartHash: string;
+  };
 }
 
 export interface ConfirmationGateContext {
@@ -20,6 +28,8 @@ export interface ConfirmationGateContext {
   latestUserMessage: string;
   requestedConfirmationId?: string;
   requestedAcknowledgeHighValue?: boolean;
+  /** 1-based user message count for the current turn (enforces separate-turn 2nd confirmation). */
+  currentUserMessageCount?: number;
 }
 
 /**
@@ -105,17 +115,34 @@ export async function evaluatePlaceOrderGate(
     };
   }
 
-  // (d) Orders > ₹2,000 require a SECOND explicit confirmation turn
+  // (d) Orders > ₹2,000 require a SECOND explicit confirmation bound to this exact preview & cart hash,
+  //     delivered in a completed assistant message and confirmed in a LATER user message.
   if (pendingPreview.requiresHighValueConfirmation) {
-    if (!pendingPreview.highValueSecondPromptSent) {
+    const promptRecord = pendingPreview.highValueSecondPrompt;
+    const isBoundToCurrentPreview =
+      pendingPreview.highValueSecondPromptSent === true &&
+      promptRecord != null &&
+      promptRecord.confirmationId === pendingPreview.confirmationId &&
+      promptRecord.cartHash === pendingPreview.cartHash &&
+      promptRecord.cartHash === liveHash &&
+      typeof promptRecord.assistantMessageId === 'string' &&
+      promptRecord.assistantMessageId.length > 0;
+
+    const isLaterUserMessage =
+      promptRecord != null &&
+      (ctx.currentUserMessageCount === undefined ||
+        ctx.currentUserMessageCount > promptRecord.promptedOnUserMessageCount);
+
+    if (!isBoundToCurrentPreview || !isLaterUserMessage) {
       return {
         allowed: false,
         code: 'HIGH_VALUE_SECOND_CONFIRMATION_REQUIRED',
         message: `This order total is ₹${pendingPreview.totalAmount} (over ₹2,000). A second explicit confirmation is required before placing it.`,
         hint: `Tell the user clearly that the total is ₹${pendingPreview.totalAmount} (above ₹2,000) and ask them to reply "yes" one more time to confirm.`,
-        updatedPreview: {
-          ...pendingPreview,
-          highValueSecondPromptSent: true,
+        updatedPreview: pendingPreview,
+        pendingHighValuePrompt: {
+          confirmationId: pendingPreview.confirmationId,
+          cartHash: liveHash,
         },
       };
     }
@@ -174,5 +201,6 @@ export function buildPendingPreviewFromToolOutput(
     items,
     previewedAtMessageCount,
     highValueSecondPromptSent: false,
+    highValueSecondPrompt: null,
   };
 }

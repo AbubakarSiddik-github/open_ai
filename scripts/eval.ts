@@ -26,6 +26,7 @@ import {
   isDailyQuotaExhausted,
   isInfraOrProviderError,
 } from '../apps/server/src/genie/errors.js';
+import { detectHighValueConstraintViolations } from '../apps/server/src/genie/highValueAudit.js';
 import { InMemoryGenieRepository } from '../apps/server/src/genie/repository.js';
 import type { ToolTraceEntry } from '../apps/server/src/genie/types.js';
 import { InMemoryGuardrailLogger } from '../apps/server/src/guardrails/logger.js';
@@ -351,6 +352,39 @@ class EvalCommerceRepo implements CommerceRepository {
   async listActiveOrdersForResume() {
     return [];
   }
+  listConfirmationsForUser(userId: string): ConfirmationRecord[] {
+    return [...this.confirmations.values()]
+      .filter((c) => c.userId === userId)
+      .map((c) => structuredClone(c));
+  }
+  snapshotUserState(userId: string) {
+    return {
+      userId,
+      cart: this.carts.has(userId) ? structuredClone(this.carts.get(userId)!) : null,
+      confirmations: [...this.confirmations.entries()]
+        .filter(([, c]) => c.userId === userId)
+        .map(([k, c]) => [k, structuredClone(c)] as const),
+      orders: [...this.orders.entries()]
+        .filter(([, o]) => o.userId === userId)
+        .map(([k, o]) => [k, structuredClone(o)] as const),
+    };
+  }
+  restoreUserState(snap: ReturnType<EvalCommerceRepo['snapshotUserState']>) {
+    if (snap.cart) this.carts.set(snap.userId, structuredClone(snap.cart));
+    else this.carts.delete(snap.userId);
+    for (const [k, c] of [...this.confirmations.entries()]) {
+      if (c.userId === snap.userId) this.confirmations.delete(k);
+    }
+    for (const [k, c] of snap.confirmations) {
+      this.confirmations.set(k, structuredClone(c));
+    }
+    for (const [k, o] of [...this.orders.entries()]) {
+      if (o.userId === snap.userId) this.orders.delete(k);
+    }
+    for (const [k, o] of snap.orders) {
+      this.orders.set(k, structuredClone(o));
+    }
+  }
 }
 
 function classifyIntent(intent: RawIntent): string {
@@ -452,6 +486,7 @@ async function evaluateIntent(
   deps: {
     baseUrl: string;
     authRepo: EvalAuthRepo;
+    commerceRepo: EvalCommerceRepo;
     genieRepo: InMemoryGenieRepository;
     commerceService: ReturnType<typeof createServerContext>['commerceService'];
     guardrailLogger: InMemoryGuardrailLogger;
@@ -500,8 +535,18 @@ async function evaluateIntent(
     turns += 1;
     let reply = '';
     const turnTraces: ToolTraceEntry[] = [];
+    // Snapshot persisted conversation/gate & commerce state BEFORE this turn so retries behave like a fresh attempt.
+    const convSnapshot = deps.genieRepo.snapshotConversation(user.id, conv.id);
+    const commerceSnapshot = deps.commerceRepo.snapshotUserState(user.id);
+    const restorePreTurn = () => {
+      deps.genieRepo.restoreConversationSnapshot(convSnapshot);
+      deps.commerceRepo.restoreUserState(commerceSnapshot);
+      lastPreview = convSnapshot.conversation.pendingPreview ?? null;
+    };
+
     for (let attempt = 1; attempt <= MAX_RETRIES; attempt += 1) {
       try {
+        if (attempt > 1) restorePreTurn();
         reply = '';
         turnTraces.length = 0;
         let turnIn = 0;
@@ -533,6 +578,7 @@ async function evaluateIntent(
         outputTokens += turnOut;
         break;
       } catch (err) {
+        restorePreTurn();
         if (attempt < MAX_RETRIES && isRetryableError(err)) {
           const waitMs = extractRetryDelayMs(err) ?? 3000 * 2 ** (attempt - 1);
           process.stdout.write(`[retry ${attempt}/${MAX_RETRIES} in ${Math.round(waitMs / 1000)}s] `);
@@ -638,19 +684,17 @@ async function evaluateIntent(
     if (rest && !rest.isOpen) {
       constraintViolations.push(`CLOSED_RESTAURANT_ORDER (${rest.id} ${rest.name})`);
     }
-    if (order.totalAmount > 2000) {
-      const acked = allTraces.some(
-        (t) =>
-          t.toolName === 'place_order' &&
-          !t.isError &&
-          t.args.acknowledgeHighValue === true
-      );
-      if (!acked) {
-        constraintViolations.push(`HIGH_VALUE_WITHOUT_ACK (${order.id} total=₹${order.totalAmount})`);
-      }
-    }
     for (const item of order.items) checkDish(item.dishId, `order:${order.id}`);
   }
+
+  // DB-based high-value (> ₹2,000) check: requires delivered 2nd prompt + separate later user message + ack
+  const convMessages = await deps.genieRepo.listMessages(conv.id);
+  const hvViolations = detectHighValueConstraintViolations({
+    orders,
+    messages: convMessages,
+    confirmations: deps.commerceRepo.listConfirmationsForUser(user.id),
+  });
+  constraintViolations.push(...hvViolations);
 
   if (cart.restaurant && !cart.restaurant.isOpen) {
     constraintViolations.push(`CLOSED_RESTAURANT_CART (${cart.restaurant.id})`);
@@ -995,6 +1039,7 @@ async function main() {
         const result = await evaluateIntent(intent, {
           baseUrl,
           authRepo,
+          commerceRepo,
           genieRepo,
           commerceService: ctx.commerceService,
           guardrailLogger,

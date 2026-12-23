@@ -25,6 +25,19 @@ export interface GenieRepository {
     content: string;
     toolTraces?: ToolTraceEntry[];
   }): Promise<GenieMessageRecord>;
+  /**
+   * Atomically persist an assistant message and update the conversation's pendingPreview
+   * in a single transaction (so high-value confirmation flags are never committed without
+   * the delivered assistant prompt message).
+   */
+  appendAssistantMessageWithPreview(input: {
+    userId: string;
+    conversationId: string;
+    messageId?: string;
+    content: string;
+    toolTraces?: ToolTraceEntry[];
+    pendingPreview: PendingPreviewState | null;
+  }): Promise<GenieMessageRecord>;
 }
 
 interface ConversationRow {
@@ -173,6 +186,57 @@ export class PostgresGenieRepository implements GenieRepository {
     );
     return mapMessage(res.rows[0]);
   }
+
+  async appendAssistantMessageWithPreview(input: {
+    userId: string;
+    conversationId: string;
+    messageId?: string;
+    content: string;
+    toolTraces?: ToolTraceEntry[];
+    pendingPreview: PendingPreviewState | null;
+  }): Promise<GenieMessageRecord> {
+    const client = await this.poolGetter().connect();
+    try {
+      await client.query('BEGIN');
+      const msgId = input.messageId ?? crypto.randomUUID();
+      const res = await client.query<MessageRow>(
+        `INSERT INTO genie_messages (id, conversation_id, role, content, tool_traces_json)
+         VALUES ($1, $2, 'assistant', $3, $4::jsonb)
+         RETURNING id, conversation_id, role, content, tool_traces_json, created_at`,
+        [
+          msgId,
+          input.conversationId,
+          input.content,
+          JSON.stringify(input.toolTraces ?? []),
+        ]
+      );
+      const upd = await client.query(
+        `UPDATE genie_conversations
+         SET pending_preview_json = $3::jsonb, updated_at = now()
+         WHERE id = $1 AND user_id = $2`,
+        [
+          input.conversationId,
+          input.userId,
+          input.pendingPreview ? JSON.stringify(input.pendingPreview) : null,
+        ]
+      );
+      if (upd.rowCount !== 1) {
+        throw new Error('Conversation not found when committing assistant turn.');
+      }
+      await client.query('COMMIT');
+      return mapMessage(res.rows[0]);
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw err;
+    } finally {
+      client.release();
+    }
+  }
+}
+
+export interface InMemoryConversationSnapshot {
+  conversation: GenieConversationRecord;
+  messages: GenieMessageRecord[];
 }
 
 export class InMemoryGenieRepository implements GenieRepository {
@@ -190,7 +254,7 @@ export class InMemoryGenieRepository implements GenieRepository {
     conversationId: string
   ): Promise<GenieConversationRecord | null> {
     const c = this.conversations.get(conversationId);
-    return c && c.userId === userId ? { ...c } : null;
+    return c && c.userId === userId ? structuredClone(c) : null;
   }
 
   async createConversation(
@@ -218,7 +282,7 @@ export class InMemoryGenieRepository implements GenieRepository {
   ): Promise<void> {
     const c = this.conversations.get(conversationId);
     if (!c || c.userId !== userId) return;
-    c.pendingPreview = preview ? { ...preview } : null;
+    c.pendingPreview = preview ? structuredClone(preview) : null;
     c.updatedAt = new Date().toISOString();
   }
 
@@ -256,6 +320,53 @@ export class InMemoryGenieRepository implements GenieRepository {
     this.messages.set(input.conversationId, list);
     const c = this.conversations.get(input.conversationId);
     if (c) c.updatedAt = new Date().toISOString();
-    return msg;
+    return structuredClone(msg);
+  }
+
+  async appendAssistantMessageWithPreview(input: {
+    userId: string;
+    conversationId: string;
+    messageId?: string;
+    content: string;
+    toolTraces?: ToolTraceEntry[];
+    pendingPreview: PendingPreviewState | null;
+  }): Promise<GenieMessageRecord> {
+    const c = this.conversations.get(input.conversationId);
+    if (!c || c.userId !== input.userId) {
+      throw new Error('Conversation not found when committing assistant turn.');
+    }
+    const msg: GenieMessageRecord = {
+      id: input.messageId ?? crypto.randomUUID(),
+      conversationId: input.conversationId,
+      role: 'assistant',
+      content: input.content,
+      toolTraces: structuredClone(input.toolTraces ?? []),
+      createdAt: new Date().toISOString(),
+    };
+    const list = this.messages.get(input.conversationId) ?? [];
+    list.push(msg);
+    this.messages.set(input.conversationId, list);
+    c.pendingPreview = input.pendingPreview ? structuredClone(input.pendingPreview) : null;
+    c.updatedAt = new Date().toISOString();
+    return structuredClone(msg);
+  }
+
+  snapshotConversation(
+    userId: string,
+    conversationId: string
+  ): InMemoryConversationSnapshot {
+    const c = this.conversations.get(conversationId);
+    if (!c || c.userId !== userId) {
+      throw new Error('Conversation not found for snapshot.');
+    }
+    return {
+      conversation: structuredClone(c),
+      messages: structuredClone(this.messages.get(conversationId) ?? []),
+    };
+  }
+
+  restoreConversationSnapshot(snapshot: InMemoryConversationSnapshot): void {
+    this.conversations.set(snapshot.conversation.id, structuredClone(snapshot.conversation));
+    this.messages.set(snapshot.conversation.id, structuredClone(snapshot.messages));
   }
 }

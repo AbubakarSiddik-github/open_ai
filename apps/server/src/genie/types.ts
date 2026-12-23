@@ -10,6 +10,15 @@ export interface ToolTraceEntry {
   startedAt: string;
 }
 
+export interface HighValueSecondPromptRecord {
+  confirmationId: string;
+  cartHash: string;
+  /** 1-based user message count for the turn that triggered the second-confirmation prompt. */
+  promptedOnUserMessageCount: number;
+  /** Persisted assistant message ID that delivered the second-confirmation prompt. */
+  assistantMessageId: string;
+}
+
 export interface PendingPreviewState {
   confirmationId: string;
   expiresAt: string;
@@ -33,8 +42,10 @@ export interface PendingPreviewState {
   }>;
   /** Number of affirmative confirmation turns received AFTER preview_order ran. */
   previewedAtMessageCount: number;
-  /** True once we have explicitly asked the user for a SECOND confirmation (> ₹2,000). */
+  /** True only after the assistant message delivering the 2nd-confirmation prompt (> ₹2,000) is persisted. */
   highValueSecondPromptSent: boolean;
+  /** Binding metadata tying the delivered 2nd-confirmation prompt to a specific preview, cart hash, and turn. */
+  highValueSecondPrompt?: HighValueSecondPromptRecord | null;
 }
 
 export interface GenieConversationRecord {

@@ -198,6 +198,8 @@ export async function runGenieTurn(params: RunGenieTurnParams): Promise<void> {
   onEvent({ type: 'meta', conversationId, model: modelName });
 
   let pendingPreview: PendingPreviewState | null = conversation.pendingPreview;
+  // Deferred until the assistant message delivering the > ₹2,000 second-confirmation prompt finishes & persists atomically.
+  let deferredHighValuePrompt: { confirmationId: string; cartHash: string } | null = null;
   const toolTraces: ToolTraceEntry[] = [];
   const totalUserMsgCount = priorMessages.filter((m) => m.role === 'user').length + 1;
   const maxSteps = params.maxSteps ?? 8;
@@ -295,9 +297,16 @@ export async function runGenieTurn(params: RunGenieTurnParams): Promise<void> {
                     ? argsObj.confirmationId
                     : undefined,
                 requestedAcknowledgeHighValue: Boolean(argsObj.acknowledgeHighValue),
+                currentUserMessageCount: totalUserMsgCount,
               });
 
-              if (gate.updatedPreview !== undefined) {
+              if (gate.pendingHighValuePrompt) {
+                // Keep in memory ONLY — do NOT persist highValueSecondPromptSent until assistant turn completes!
+                deferredHighValuePrompt = gate.pendingHighValuePrompt;
+              } else if (
+                gate.updatedPreview !== undefined &&
+                gate.updatedPreview !== pendingPreview
+              ) {
                 pendingPreview = gate.updatedPreview;
                 await genieRepo.updatePendingPreview(user.id, conversationId, pendingPreview);
                 onEvent({ type: 'preview', preview: pendingPreview });
@@ -384,6 +393,7 @@ export async function runGenieTurn(params: RunGenieTurnParams): Promise<void> {
               if (toolName === 'add_to_cart') {
                 // Any cart mutation (add/set/remove/clear) invalidates prior preview AND resets failed-call cache
                 failedToolCallKeys.clear();
+                deferredHighValuePrompt = null;
                 pendingPreview = null;
                 await genieRepo.updatePendingPreview(user.id, conversationId, null);
                 onEvent({ type: 'preview', preview: null });
@@ -404,6 +414,7 @@ export async function runGenieTurn(params: RunGenieTurnParams): Promise<void> {
                 }
                 onEvent({ type: 'cart', cart: updatedCart });
               } else if (toolName === 'preview_order' && parsed.structured) {
+                deferredHighValuePrompt = null;
                 const liveCart = await commerceService.viewCart(user);
                 if (liveCart.restaurant) {
                   const cartHash = computeCartHash(liveCart.restaurant.id, liveCart.items);
@@ -417,6 +428,7 @@ export async function runGenieTurn(params: RunGenieTurnParams): Promise<void> {
                 }
                 onEvent({ type: 'cart', cart: liveCart });
               } else if (toolName === 'place_order') {
+                deferredHighValuePrompt = null;
                 pendingPreview = null;
                 await genieRepo.updatePendingPreview(user.id, conversationId, null);
                 onEvent({ type: 'preview', preview: null });
@@ -487,7 +499,8 @@ export async function runGenieTurn(params: RunGenieTurnParams): Promise<void> {
       }
     }
 
-    if (streamError && !assistantText.trim()) {
+    // Never treat an interrupted stream delivering a high-value 2nd-confirmation prompt as delivered!
+    if (streamError && (!assistantText.trim() || deferredHighValuePrompt)) {
       const friendly = toUserFriendlyGenieError(streamError);
       onEvent({ type: 'error', message: friendly });
       throw new Error(streamError);
@@ -504,12 +517,49 @@ export async function runGenieTurn(params: RunGenieTurnParams): Promise<void> {
       onEvent({ type: 'token', text: fallback });
     }
 
-    const saved = await genieRepo.appendMessage({
-      conversationId,
-      role: 'assistant',
-      content: assistantText,
-      toolTraces,
-    });
+    const pendingHvPrompt = deferredHighValuePrompt as {
+      confirmationId: string;
+      cartHash: string;
+    } | null;
+
+    const shouldCommitHighValuePrompt =
+      pendingHvPrompt !== null &&
+      pendingPreview !== null &&
+      pendingPreview.requiresHighValueConfirmation &&
+      pendingPreview.confirmationId === pendingHvPrompt.confirmationId &&
+      pendingPreview.cartHash === pendingHvPrompt.cartHash;
+
+    let saved;
+    if (shouldCommitHighValuePrompt && pendingPreview && pendingHvPrompt) {
+      const assistantMessageId = crypto.randomUUID();
+      const committedPreview: PendingPreviewState = {
+        ...pendingPreview,
+        highValueSecondPromptSent: true,
+        highValueSecondPrompt: {
+          confirmationId: pendingHvPrompt.confirmationId,
+          cartHash: pendingHvPrompt.cartHash,
+          promptedOnUserMessageCount: totalUserMsgCount,
+          assistantMessageId,
+        },
+      };
+      saved = await genieRepo.appendAssistantMessageWithPreview({
+        userId: user.id,
+        conversationId,
+        messageId: assistantMessageId,
+        content: assistantText,
+        toolTraces,
+        pendingPreview: committedPreview,
+      });
+      pendingPreview = committedPreview;
+      onEvent({ type: 'preview', preview: pendingPreview });
+    } else {
+      saved = await genieRepo.appendMessage({
+        conversationId,
+        role: 'assistant',
+        content: assistantText,
+        toolTraces,
+      });
+    }
 
     let usage: TokenUsage | undefined;
     try {
