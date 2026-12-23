@@ -38,16 +38,19 @@ const TRUST_POINTS = [
   {
     icon: ShieldAlert,
     title: 'Allergen-safe',
+    mobileTitle: 'Allergen-safe',
     description: 'Hard-blocked in code before a dish ever touches your cart.',
   },
   {
     icon: Leaf,
     title: 'Diet-safe',
+    mobileTitle: 'Diet-safe',
     description: 'Veg, Jain, egg, or non-veg rules enforced on every order.',
   },
   {
     icon: CheckCircle2,
     title: 'Confirm-before-pay',
+    mobileTitle: 'Confirm first',
     description: 'Preview totals and ETA first — nothing places without your yes.',
   },
 ] as const;
@@ -451,22 +454,28 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
         <h1 className="text-[24px] font-bold tracking-[-0.015em] leading-[1.2] text-white mt-2.5 whitespace-nowrap">
           Order anything. Safely.
         </h1>
-        <div
-          className="flex items-center gap-2 mt-2.5 overflow-x-auto no-scrollbar -mx-4 px-4"
-          aria-label="Safety guarantees"
-        >
-          {TRUST_POINTS.map((item) => {
-            const Icon = item.icon;
-            return (
-              <span
-                key={item.title}
-                className="inline-flex items-center gap-1.5 rounded-pill bg-black/15 border border-white/20 px-2.5 py-1.5 text-xs font-semibold text-white whitespace-nowrap shrink-0"
-              >
-                <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span>{item.title}</span>
-              </span>
-            );
-          })}
+        <div className="relative mt-2.5 -mx-4">
+          <div
+            className="flex items-center gap-2 overflow-x-auto no-scrollbar px-4 pr-6"
+            aria-label="Safety guarantees"
+          >
+            {TRUST_POINTS.map((item) => {
+              const Icon = item.icon;
+              return (
+                <span
+                  key={item.title}
+                  className="inline-flex items-center gap-1 rounded-pill bg-black/15 border border-white/20 px-2.5 py-1.5 text-xs font-semibold text-white whitespace-nowrap shrink-0"
+                >
+                  <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>{item.mobileTitle}</span>
+                </span>
+              );
+            })}
+          </div>
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-0 right-0 w-5 bg-gradient-to-l from-[#7C2D12]/90 to-transparent"
+          />
         </div>
       </header>
 

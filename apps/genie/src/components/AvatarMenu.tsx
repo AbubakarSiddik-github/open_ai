@@ -12,14 +12,27 @@ interface AvatarMenuProps {
 export function AvatarMenu({ user, onOpenProfile, onLogout }: AvatarMenuProps) {
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+
+  const closeAndReturnFocus = () => {
+    setOpen(false);
+    window.setTimeout(() => {
+      triggerRef.current?.focus();
+    }, 0);
+  };
 
   useEffect(() => {
     if (!open) return;
     const onPointerDown = (e: MouseEvent) => {
-      if (!wrapRef.current?.contains(e.target as Node)) setOpen(false);
+      if (!wrapRef.current?.contains(e.target as Node)) {
+        setOpen(false);
+      }
     };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false);
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        closeAndReturnFocus();
+      }
     };
     document.addEventListener('mousedown', onPointerDown);
     window.addEventListener('keydown', onKeyDown);
@@ -32,6 +45,7 @@ export function AvatarMenu({ user, onOpenProfile, onLogout }: AvatarMenuProps) {
   return (
     <div ref={wrapRef} className="relative shrink-0">
       <button
+        ref={triggerRef}
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-label={`Account menu for ${user.name}`}
@@ -46,7 +60,7 @@ export function AvatarMenu({ user, onOpenProfile, onLogout }: AvatarMenuProps) {
         <div
           role="menu"
           aria-label="Account options"
-          className="absolute right-0 top-[calc(100%+6px)] z-40 w-56 rounded-card bg-surface border border-border shadow-md p-1.5"
+          className="absolute right-0 top-[calc(100%+6px)] z-40 w-56 max-w-[calc(100vw-1rem)] rounded-card bg-surface border border-border shadow-md p-1.5"
         >
           <div className="px-3 py-2 border-b border-border mb-1">
             <p className="text-sm font-bold text-ink truncate">{user.name}</p>

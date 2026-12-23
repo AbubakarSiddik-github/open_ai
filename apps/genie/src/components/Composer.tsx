@@ -77,7 +77,9 @@ export function Composer({ value, onChange, onSend, disabled = false, voice }: C
   useEffect(() => {
     if (!popoverOpen) return;
     const onPointerDown = (e: MouseEvent) => {
-      if (!popoverWrapRef.current?.contains(e.target as Node)) setPopoverOpen(false);
+      const target = e.target as HTMLElement | null;
+      if (target?.closest('[data-voice-toggle]')) return;
+      if (!popoverWrapRef.current?.contains(target as Node)) setPopoverOpen(false);
     };
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setPopoverOpen(false);
@@ -274,14 +276,25 @@ export function Composer({ value, onChange, onSend, disabled = false, voice }: C
         </div>
 
         <div className="flex items-center justify-between gap-2 px-1 text-xs text-muted">
-          <span className="hidden sm:inline">Enter to send · Shift+Enter for newline</span>
+          <span className="hidden sm:inline [@media(pointer:coarse)]:hidden">
+            Enter to send · Shift+Enter for newline
+          </span>
           {!voice.recognitionSupported ? (
             <span className="truncate">Voice input unavailable in this browser.</span>
           ) : (
-            <span className="sm:ml-auto">
-              Voice: {voice.voiceLang === 'en-IN' ? 'EN' : 'HI'}
-              {voice.speakReplies ? ' · Audio on' : ''}
-            </span>
+            <button
+              type="button"
+              data-voice-toggle="true"
+              onClick={() => setPopoverOpen((v) => !v)}
+              aria-label="Open voice language and speech settings"
+              className="sm:ml-auto min-h-[44px] sm:min-h-[28px] inline-flex items-center gap-1.5 rounded-pill border border-border bg-surface hover:bg-brand-50 hover:border-brand-200 px-3 py-1 text-xs font-semibold text-ink transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-700"
+            >
+              <Globe className="h-3.5 w-3.5 text-brand-700 shrink-0" aria-hidden="true" />
+              <span>
+                Voice: {voice.voiceLang === 'en-IN' ? 'EN' : 'HI'}
+                {voice.speakReplies ? ' · Audio on' : ''}
+              </span>
+            </button>
           )}
         </div>
       </div>

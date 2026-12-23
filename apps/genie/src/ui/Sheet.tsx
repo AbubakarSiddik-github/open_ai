@@ -91,7 +91,7 @@ export function Sheet({
     >
       <div
         ref={panelRef}
-        className={`bg-surface shadow-lg flex flex-col overflow-hidden ${panelShape} ${className}`}
+        className={`bg-surface shadow-lg flex flex-col overflow-hidden ${panelShape} pt-[env(safe-area-inset-top)] pb-[max(0.75rem,env(safe-area-inset-bottom))] ${className}`}
       >
         {side === 'bottom' && (
           <div className="md:hidden pt-2.5 pb-1 flex justify-center shrink-0" aria-hidden="true">

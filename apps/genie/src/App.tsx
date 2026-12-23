@@ -334,24 +334,68 @@ export default function App() {
 
   return (
     <div className="h-[100dvh] flex flex-col bg-canvas text-ink overflow-hidden">
-      {/* Sticky Top Header with safe-area padding */}
+      {/* Sticky Top Header — 1 row on lg+ (1100px+), 2 rows below 1100px */}
       <header className="sticky top-0 z-20 shrink-0 bg-surface border-b border-border pt-[env(safe-area-inset-top)]">
-        <div className="px-3 sm:px-4 h-14 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
+        <div className="px-3 sm:px-4 h-14 flex items-center justify-between gap-2 lg:gap-4">
+          <div className="flex items-center gap-2 lg:gap-3 min-w-0 flex-1">
             <button
               type="button"
               onClick={() => setShowMobileSidebar(true)}
-              aria-label="Open order history"
+              aria-label="Open chats"
               className="md:hidden min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-input text-ink hover:bg-canvas transition shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-700"
             >
               <Menu className="h-5 w-5" aria-hidden="true" />
             </button>
-            <span className="hidden sm:inline-flex">
+            <span className="hidden sm:inline-flex shrink-0">
               <BrandMark size="md" />
             </span>
-            <span className="inline-flex sm:hidden">
+            <span className="inline-flex sm:hidden shrink-0">
               <BrandMark size="sm" />
             </span>
+
+            {/* Desktop (>=1100px) inline divider + non-wrapping safety shield pills */}
+            <span className="hidden lg:block h-6 w-px bg-border shrink-0" aria-hidden="true" />
+            <div className="hidden lg:flex relative min-w-0 flex-1 items-center">
+              <button
+                type="button"
+                onClick={() => setShowProfile(true)}
+                aria-label="Edit safety shield: diet, allergens, and budget"
+                className="min-h-[36px] py-1 flex items-center gap-2 flex-nowrap overflow-x-auto no-scrollbar pr-6 text-left rounded-input focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-700"
+              >
+                <span className="inline-flex items-center gap-1 text-xs font-semibold text-muted whitespace-nowrap shrink-0">
+                  <ShieldCheck className="h-3.5 w-3.5 text-brand-700" aria-hidden="true" />
+                  <span>Safety:</span>
+                </span>
+                <span className="inline-flex items-center rounded-pill bg-canvas border border-border px-2.5 py-1 text-xs font-semibold text-ink whitespace-nowrap shrink-0">
+                  {formatDietLabel(user.diet)}
+                </span>
+                {user.allergens.slice(0, 3).map((allergen) => (
+                  <span
+                    key={allergen}
+                    className="inline-flex items-center gap-1 rounded-pill bg-red-50 border border-red-200 px-2.5 py-1 text-xs font-semibold text-danger-text whitespace-nowrap shrink-0 capitalize"
+                  >
+                    <ShieldAlert className="h-3 w-3 shrink-0" aria-hidden="true" />
+                    <span>No {allergen.replace('_', ' ')}</span>
+                  </span>
+                ))}
+                {user.allergens.length > 3 && (
+                  <span className="inline-flex items-center rounded-pill bg-red-50 border border-red-200 px-2 py-1 text-xs font-semibold text-danger-text whitespace-nowrap shrink-0 tabular-nums">
+                    +{user.allergens.length - 3}
+                  </span>
+                )}
+                <span className="inline-flex items-center gap-1 rounded-pill bg-brand-50 border border-brand-200 px-2.5 py-1 text-xs font-semibold text-brand-800 whitespace-nowrap shrink-0 tabular-nums">
+                  <Wallet className="h-3 w-3 shrink-0" aria-hidden="true" />
+                  <span>₹{user.defaultBudget}</span>
+                </span>
+                <span className="inline-flex items-center rounded-pill bg-canvas border border-border px-2.5 py-1 text-xs font-medium text-muted whitespace-nowrap shrink-0">
+                  {user.city}
+                </span>
+              </button>
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-y-0 right-0 w-6 bg-gradient-to-l from-surface to-transparent"
+              />
+            </div>
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
@@ -359,10 +403,18 @@ export default function App() {
               type="button"
               onClick={() => setShowMobileCart(true)}
               aria-label={`Open cart (${cart?.itemCount ?? 0} items)`}
-              className="lg:hidden min-h-[44px] px-3 rounded-input bg-brand-700 hover:bg-brand-800 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-700 focus-visible:ring-offset-1"
+              className={`lg:hidden min-h-[44px] px-3 rounded-input text-xs font-bold inline-flex items-center gap-1.5 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-700 focus-visible:ring-offset-1 ${
+                (cart?.itemCount ?? 0) > 0
+                  ? 'bg-brand-700 hover:bg-brand-800 text-white shadow-sm'
+                  : 'bg-surface border border-border text-ink hover:bg-canvas'
+              }`}
             >
               <ShoppingBag className="h-4 w-4" aria-hidden="true" />
-              <span className="tabular-nums">{cart?.itemCount ?? 0}</span>
+              {(cart?.itemCount ?? 0) > 0 ? (
+                <span className="tabular-nums">{cart?.itemCount}</span>
+              ) : (
+                <span className="tabular-nums text-muted font-semibold">0</span>
+              )}
             </button>
 
             <AvatarMenu
@@ -373,13 +425,13 @@ export default function App() {
           </div>
         </div>
 
-        {/* Safety shield strip — below brand on desktop, horizontal scroll row on mobile */}
-        <div className="border-t border-border/70 bg-canvas/70 px-3 sm:px-4">
+        {/* Below 1100px: second row Safety shield strip with right-edge fade mask */}
+        <div className="lg:hidden relative border-t border-border/70 bg-canvas/70">
           <button
             type="button"
             onClick={() => setShowProfile(true)}
             aria-label="Edit safety shield: diet, allergens, and budget"
-            className="w-full min-h-[44px] sm:min-h-[38px] py-1.5 flex items-center gap-2 overflow-x-auto no-scrollbar text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-700"
+            className="w-full min-h-[44px] px-3 sm:px-4 pr-10 py-1.5 flex items-center gap-2 flex-nowrap overflow-x-auto no-scrollbar text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-700"
           >
             <span className="inline-flex items-center gap-1 text-xs font-semibold text-muted whitespace-nowrap shrink-0">
               <ShieldCheck className="h-3.5 w-3.5 text-brand-700" aria-hidden="true" />
@@ -409,6 +461,10 @@ export default function App() {
               {user.city}
             </span>
           </button>
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-0 right-0 w-10 bg-gradient-to-l from-canvas via-canvas/70 to-transparent"
+          />
         </div>
       </header>
 
@@ -567,7 +623,7 @@ export default function App() {
       <Sheet
         open={showMobileSidebar}
         onClose={() => setShowMobileSidebar(false)}
-        title="Orders & chats"
+        title="Chats"
         side="left"
       >
         <Sidebar
