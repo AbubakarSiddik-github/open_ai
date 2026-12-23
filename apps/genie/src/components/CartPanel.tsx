@@ -51,27 +51,29 @@ export function CartPanel({
   const items = cart?.items ?? [];
 
   return (
-    <aside className="flex flex-col h-full bg-white border-l border-stone-200">
-      <div className="px-4 py-3 border-b border-stone-200 flex items-center justify-between gap-2">
-        <div className="flex bg-stone-100 p-0.5 rounded-lg">
+    <aside className="flex flex-col h-full bg-surface border-l border-border">
+      <div className="px-4 py-3 border-b border-border flex items-center justify-between gap-2">
+        <div className="flex bg-canvas border border-border p-0.5 rounded-input">
           <button
+            type="button"
             onClick={() => setTab('cart')}
-            className={`px-3 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 transition ${
-              tab === 'cart' ? 'bg-white shadow text-stone-900' : 'text-stone-500'
+            className={`min-h-[38px] px-3 py-1.5 rounded-[9px] text-xs font-semibold flex items-center gap-1.5 transition ${
+              tab === 'cart' ? 'bg-surface shadow-sm text-ink' : 'text-muted hover:text-ink'
             }`}
           >
             <ShoppingBag className="h-3.5 w-3.5" />
             Cart
             {cart && cart.itemCount > 0 && (
-              <span className="bg-brand-700 text-white rounded-full px-1.5 text-[10px]">
+              <span className="bg-brand-700 text-white rounded-pill px-1.5 text-[10px]">
                 {cart.itemCount}
               </span>
             )}
           </button>
           <button
+            type="button"
             onClick={() => setTab('orders')}
-            className={`px-3 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 transition ${
-              tab === 'orders' ? 'bg-white shadow text-stone-900' : 'text-stone-500'
+            className={`min-h-[38px] px-3 py-1.5 rounded-[9px] text-xs font-semibold flex items-center gap-1.5 transition ${
+              tab === 'orders' ? 'bg-surface shadow-sm text-ink' : 'text-muted hover:text-ink'
             }`}
           >
             <Package className="h-3.5 w-3.5" />
@@ -81,8 +83,10 @@ export function CartPanel({
 
         {onCloseMobile && (
           <button
+            type="button"
             onClick={onCloseMobile}
-            className="lg:hidden p-1.5 rounded-lg hover:bg-stone-100 text-stone-500"
+            aria-label="Close cart panel"
+            className="lg:hidden min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-input hover:bg-canvas text-muted hover:text-ink"
           >
             <X className="h-4 w-4" />
           </button>
@@ -92,9 +96,9 @@ export function CartPanel({
       {tab === 'cart' ? (
         <div className="flex-1 overflow-y-auto p-4 space-y-4">
           {items.length === 0 ? (
-            <div className="h-64 flex flex-col items-center justify-center text-center text-stone-400">
+            <div className="h-64 flex flex-col items-center justify-center text-center text-muted">
               <ShoppingBag className="h-10 w-10 mb-2 opacity-40" />
-              <p className="text-sm font-medium text-stone-600">Your cart is empty</p>
+              <p className="text-sm font-semibold text-ink">Your cart is empty</p>
               <p className="text-xs mt-1 max-w-[200px]">
                 Tell Genie what you are craving and items will appear live here.
               </p>
@@ -264,9 +268,9 @@ export function CartPanel({
       ) : (
         <div className="flex-1 overflow-y-auto p-4 space-y-3">
           {orders.length === 0 ? (
-            <div className="h-64 flex flex-col items-center justify-center text-center text-stone-400">
+            <div className="h-64 flex flex-col items-center justify-center text-center text-muted">
               <Package className="h-10 w-10 mb-2 opacity-40" />
-              <p className="text-sm font-medium text-stone-600">No orders yet</p>
+              <p className="text-sm font-semibold text-ink">No orders yet</p>
               <p className="text-xs mt-1">Placed orders update live here.</p>
             </div>
           ) : (

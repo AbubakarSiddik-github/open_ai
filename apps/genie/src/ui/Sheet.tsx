@@ -1,5 +1,5 @@
 import { X } from 'lucide-react';
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { IconButton } from './IconButton';
 import { useBodyScrollLock } from './useBodyScrollLock';
@@ -13,6 +13,9 @@ export interface SheetProps {
   className?: string;
 }
 
+const FOCUSABLE_SELECTOR =
+  'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
 export function Sheet({
   open,
   onClose,
@@ -21,15 +24,43 @@ export function Sheet({
   children,
   className = '',
 }: SheetProps) {
+  const panelRef = useRef<HTMLDivElement>(null);
   useBodyScrollLock(open);
 
   useEffect(() => {
     if (!open) return;
+    const prevFocused = document.activeElement as HTMLElement | null;
+    const panel = panelRef.current;
+    const focusables = panel?.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR);
+    focusables?.[0]?.focus();
+
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+        return;
+      }
+      if (e.key === 'Tab' && panel) {
+        const list = Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
+          (el) => el.offsetParent !== null
+        );
+        if (list.length === 0) return;
+        const first = list[0];
+        const last = list[list.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
     };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      prevFocused?.focus?.();
+    };
   }, [open, onClose]);
 
   if (!open || typeof document === 'undefined') return null;
@@ -59,6 +90,7 @@ export function Sheet({
       aria-label={title ?? 'Sheet'}
     >
       <div
+        ref={panelRef}
         className={`bg-surface shadow-lg flex flex-col overflow-hidden ${panelShape} ${className}`}
       >
         {side === 'bottom' && (
