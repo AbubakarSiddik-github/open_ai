@@ -10,7 +10,7 @@ import {
   ShieldAlert,
   ShieldCheck,
 } from 'lucide-react';
-import { useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ApiError, login, setStoredToken, signup } from '../api';
 import { ALLERGEN_OPTIONS, CITIES, type DietType, type UserProfile } from '../types';
 import { BrandMark, Button, Chip, FoodTile } from '../ui';
@@ -53,7 +53,7 @@ const TRUST_POINTS = [
 ] as const;
 
 const DECORATIVE_TILES = [
-  { cuisine: 'South Indian', label: 'Dosa' },
+  { cuisine: 'South Indian', label: 'South Indian' },
   { cuisine: 'Biryani', label: 'Biryani' },
   { cuisine: 'North Indian', label: 'Tandoor' },
   { cuisine: 'Chinese', label: 'Noodles' },
@@ -74,7 +74,7 @@ function getPasswordStrength(password: string): {
     return {
       score: 0,
       label: '',
-      hint: 'Use at least 8 characters. Mix letters and numbers for extra safety.',
+      hint: 'Use at least 8 characters with letters and numbers.',
       barClass: 'bg-border',
       textClass: 'text-muted',
     };
@@ -98,7 +98,7 @@ function getPasswordStrength(password: string): {
     return {
       score: 2,
       label: 'Fair',
-      hint: 'Add uppercase letters, numbers, or symbols to make it stronger.',
+      hint: 'Add uppercase letters, numbers, or symbols to strengthen it.',
       barClass: 'bg-[#D97706]',
       textClass: 'text-warning',
     };
@@ -132,7 +132,7 @@ function isEmailExistsError(err: unknown): boolean {
 }
 
 const INPUT_BASE =
-  'w-full min-h-[44px] rounded-input border bg-surface px-3.5 py-2.5 text-sm text-ink placeholder:text-placeholder transition focus:outline-none focus:ring-2 focus:ring-brand-700/25 focus:border-brand-700 disabled:bg-canvas disabled:text-muted';
+  'w-full min-h-[44px] rounded-input border bg-surface px-3.5 py-2 text-[16px] sm:text-[15px] leading-snug text-ink placeholder:text-placeholder transition focus:outline-none focus:ring-2 focus:ring-brand-700/25 focus:border-brand-700 disabled:bg-canvas disabled:text-muted';
 
 function inputClass(hasError: boolean, extra = ''): string {
   return `${INPUT_BASE} ${
@@ -162,9 +162,31 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
   const [emailExistsConflict, setEmailExistsConflict] = useState(false);
   const [loading, setLoading] = useState(false);
 
+  const cardRef = useRef<HTMLDivElement>(null);
+  const stepHeadingRef = useRef<HTMLHeadingElement>(null);
+  const errorAlertRef = useRef<HTMLDivElement>(null);
   const passwordInputRef = useRef<HTMLInputElement>(null);
+  const hasMountedRef = useRef(false);
+  const lastStepChangeRef = useRef(0);
 
   const strength = getPasswordStrength(password);
+
+  // Move focus to step heading and scroll card heading into view on step changes
+  useEffect(() => {
+    if (!hasMountedRef.current) {
+      hasMountedRef.current = true;
+      return;
+    }
+    if (mode !== 'signup' || lastStepChangeRef.current === 0) return;
+    stepHeadingRef.current?.focus({ preventScroll: true });
+    cardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, [step, mode]);
+
+  // Scroll error alert into view when it appears
+  useEffect(() => {
+    if (!formError) return;
+    errorAlertRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }, [formError, emailExistsConflict]);
 
   const clearFieldError = (key: FieldKey) => {
     setFieldErrors((prev) => {
@@ -175,18 +197,20 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
     });
   };
 
-  const switchMode = (nextMode: AuthMode, options?: { keepEmail?: boolean; focusPassword?: boolean }) => {
+  const changeStep = (nextStep: SignupStep) => {
+    lastStepChangeRef.current += 1;
+    setStep(nextStep);
+  };
+
+  const switchMode = (nextMode: AuthMode, options?: { focusPassword?: boolean }) => {
+    if (loading) return;
     setMode(nextMode);
     setStep(1);
     setFieldErrors({});
     setFormError('');
     setEmailExistsConflict(false);
     setShowPassword(false);
-    if (!options?.keepEmail) {
-      // Keep email intact so users never lose typed text across tab switches
-    }
     if (options?.focusPassword) {
-      setPassword('');
       window.setTimeout(() => {
         passwordInputRef.current?.focus();
       }, 40);
@@ -262,6 +286,7 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
   };
 
   const handleNextStep = () => {
+    if (loading) return;
     setFormError('');
     setEmailExistsConflict(false);
     const errs = validateStep1();
@@ -270,11 +295,12 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
       return;
     }
     setFieldErrors({});
-    setStep(2);
+    changeStep(2);
   };
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    if (loading) return;
     setFormError('');
     setEmailExistsConflict(false);
 
@@ -310,7 +336,7 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
     // Signup step 2 submit
     const s1Errs = validateStep1();
     if (Object.keys(s1Errs).length > 0) {
-      setStep(1);
+      changeStep(1);
       setFieldErrors(s1Errs);
       return;
     }
@@ -348,49 +374,40 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
   };
 
   return (
-    <div className="min-h-screen bg-canvas text-ink flex flex-col lg:grid lg:grid-cols-[minmax(420px,46%)_1fr]">
-      {/* Desktop Split Brand Panel */}
-      <aside className="hidden lg:flex flex-col justify-between bg-gradient-to-br from-brand-700 via-brand-700 to-[#A33208] text-white p-10 xl:p-14 relative overflow-hidden">
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -top-24 -right-24 h-80 w-80 rounded-full bg-brand-500/25 blur-3xl"
-        />
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -bottom-24 -left-24 h-80 w-80 rounded-full bg-[#7C2D12]/40 blur-3xl"
-        />
-
-        <div className="relative z-10">
+    <div className="min-h-[100dvh] bg-canvas text-ink flex flex-col lg:grid lg:grid-cols-[minmax(420px,46%)_1fr]">
+      {/* Desktop Split Brand Panel — sticky full viewport height, high-contrast dark stops only */}
+      <aside className="hidden lg:flex lg:sticky lg:top-0 lg:h-[100dvh] flex-col justify-between bg-gradient-to-br from-brand-700 via-brand-800 to-[#7C2D12] text-white p-9 xl:p-12 overflow-hidden">
+        <div>
           <BrandMark size="lg" tone="dark" />
-          <p className="text-brand-100 text-sm font-medium mt-3">
+          <p className="text-brand-50 text-sm font-medium mt-2.5">
             Safe, smart food ordering across 6 Indian cities
           </p>
         </div>
 
-        <div className="relative z-10 space-y-8 my-10">
-          <div className="space-y-3">
+        <div className="space-y-6 my-6">
+          <div className="space-y-2.5">
             <h1 className="text-3xl xl:text-[42px] font-bold tracking-[-0.02em] leading-[1.12] text-white">
               Order anything.
               <br />
               Safely.
             </h1>
-            <p className="text-brand-50/95 text-base max-w-md leading-relaxed">
+            <p className="text-brand-50 text-base max-w-md leading-relaxed">
               Your food concierge checks every dish against your diet, allergens, and budget before
               you ever confirm.
             </p>
           </div>
 
-          <ul className="space-y-4 max-w-md" aria-label="Safety guarantees">
+          <ul className="space-y-3.5 max-w-md" aria-label="Safety guarantees">
             {TRUST_POINTS.map((item) => {
               const Icon = item.icon;
               return (
-                <li key={item.title} className="flex items-start gap-3.5">
-                  <span className="h-10 w-10 rounded-[12px] bg-white/15 border border-white/20 inline-flex items-center justify-center shrink-0 mt-0.5">
+                <li key={item.title} className="flex items-start gap-3">
+                  <span className="h-10 w-10 rounded-[12px] bg-black/15 border border-white/20 inline-flex items-center justify-center shrink-0 mt-0.5">
                     <Icon className="h-5 w-5 text-white" aria-hidden="true" />
                   </span>
                   <div>
                     <p className="text-sm font-bold text-white leading-snug">{item.title}</p>
-                    <p className="text-sm text-brand-100 leading-snug mt-0.5">{item.description}</p>
+                    <p className="text-sm text-brand-50 leading-snug mt-0.5">{item.description}</p>
                   </div>
                 </li>
               );
@@ -398,18 +415,22 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
           </ul>
         </div>
 
-        <div className="relative z-10 space-y-3">
+        <div className="space-y-3">
           <p className="text-xs font-semibold uppercase tracking-wider text-brand-100">
             Bengaluru · Mumbai · Delhi · Hyderabad · Pune · Chennai
           </p>
-          <div className="grid grid-cols-4 gap-2.5 max-w-md" aria-hidden="true">
+          <div
+            data-testid="auth-food-grid"
+            className="hidden [@media(min-height:760px)]:grid grid-cols-4 gap-2.5 max-w-md"
+            aria-hidden="true"
+          >
             {DECORATIVE_TILES.map((tile) => (
               <div
                 key={tile.cuisine}
-                className="flex flex-col items-center gap-1.5 rounded-card bg-white/10 border border-white/15 p-2.5 backdrop-blur-[2px]"
+                className="flex flex-col items-center gap-1.5 rounded-card bg-black/15 border border-white/15 p-2.5"
               >
                 <FoodTile cuisine={tile.cuisine} size="sm" />
-                <span className="text-[11px] font-semibold text-white/95 leading-none">
+                <span className="text-xs font-semibold text-white leading-tight text-center">
                   {tile.label}
                 </span>
               </div>
@@ -418,22 +439,28 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
         </div>
       </aside>
 
-      {/* Mobile Full-Bleed Brand Header */}
-      <header className="lg:hidden w-full bg-gradient-to-br from-brand-700 to-[#A33208] text-white px-5 pt-6 pb-7 safe-pt">
-        <BrandMark size="md" tone="dark" />
-        <h1 className="text-2xl font-bold tracking-[-0.015em] leading-tight text-white mt-4">
+      {/* Mobile Full-Bleed Brand Header — compact (<= ~160px) with safe-area padding */}
+      <header
+        data-testid="auth-mobile-header"
+        className="lg:hidden w-full bg-gradient-to-br from-brand-700 via-brand-800 to-[#7C2D12] text-white px-4 pb-3.5 pt-[max(16px,env(safe-area-inset-top))]"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <BrandMark size="sm" tone="dark" />
+          <span className="text-xs font-medium text-brand-50 whitespace-nowrap">6 Indian cities</span>
+        </div>
+        <h1 className="text-[24px] font-bold tracking-[-0.015em] leading-[1.2] text-white mt-2.5 whitespace-nowrap">
           Order anything. Safely.
         </h1>
-        <p className="text-brand-100 text-xs mt-1.5">
-          Safe, smart food ordering across 6 Indian cities
-        </p>
-        <div className="flex flex-wrap gap-2 mt-4">
+        <div
+          className="flex items-center gap-2 mt-2.5 overflow-x-auto no-scrollbar -mx-4 px-4"
+          aria-label="Safety guarantees"
+        >
           {TRUST_POINTS.map((item) => {
             const Icon = item.icon;
             return (
               <span
                 key={item.title}
-                className="inline-flex items-center gap-1.5 rounded-pill bg-white/15 border border-white/25 px-2.5 py-1 text-xs font-semibold text-white"
+                className="inline-flex items-center gap-1.5 rounded-pill bg-black/15 border border-white/20 px-2.5 py-1.5 text-xs font-semibold text-white whitespace-nowrap shrink-0"
               >
                 <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                 <span>{item.title}</span>
@@ -443,14 +470,15 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
         </div>
       </header>
 
-      {/* Form Panel — Fixed top anchor on desktop so switching tabs/steps never jumps */}
-      <main className="flex-1 flex items-start justify-center px-4 py-6 sm:px-6 sm:py-8 lg:px-10 lg:pt-7 lg:pb-6">
+      {/* Form Panel — consistent top offset clamp(24px, 10vh, 96px) across all tabs/steps */}
+      <main className="flex-1 flex items-start justify-center px-4 py-4 sm:px-6 lg:px-10 lg:pt-[clamp(24px,10vh,96px)] lg:pb-6">
         <div
+          ref={cardRef}
           data-testid="auth-card"
-          className="w-full max-w-[460px] bg-surface rounded-card border border-border shadow-md overflow-hidden"
+          className="w-full max-w-[460px] bg-surface rounded-card border border-border shadow-md overflow-hidden scroll-mt-4"
         >
           {/* Tabs */}
-          <div className="px-5 pt-5 sm:px-6 sm:pt-5">
+          <div className="px-4 pt-4 sm:px-6 sm:pt-5">
             <div
               role="tablist"
               aria-label="Authentication mode"
@@ -461,7 +489,7 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
                 role="tab"
                 aria-selected={mode === 'signup'}
                 disabled={loading}
-                onClick={() => switchMode('signup', { keepEmail: true })}
+                onClick={() => switchMode('signup')}
                 className={`min-h-[44px] sm:min-h-[40px] rounded-[9px] text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-700 focus-visible:ring-offset-1 ${
                   mode === 'signup'
                     ? 'bg-brand-700 text-white shadow-sm'
@@ -475,7 +503,7 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
                 role="tab"
                 aria-selected={mode === 'login'}
                 disabled={loading}
-                onClick={() => switchMode('login', { keepEmail: true })}
+                onClick={() => switchMode('login')}
                 className={`min-h-[44px] sm:min-h-[40px] rounded-[9px] text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-700 focus-visible:ring-offset-1 ${
                   mode === 'login'
                     ? 'bg-brand-700 text-white shadow-sm'
@@ -487,12 +515,16 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
             </div>
           </div>
 
-          <form onSubmit={handleSubmit} noValidate className="p-5 sm:px-6 sm:py-5 space-y-3.5">
+          <form onSubmit={handleSubmit} noValidate className="p-4 sm:px-6 sm:py-5 space-y-3">
             {/* Heading + Signup Progress Indicator */}
             {mode === 'signup' ? (
-              <div className="space-y-2.5">
+              <div className="space-y-2">
                 <div className="flex items-center justify-between gap-2">
-                  <h2 className="text-xl font-bold tracking-[-0.015em] text-ink">
+                  <h2
+                    ref={stepHeadingRef}
+                    tabIndex={-1}
+                    className="text-xl font-bold tracking-[-0.015em] text-ink outline-none"
+                  >
                     {step === 1 ? 'Create your account' : 'Set your safety rules'}
                   </h2>
                   <span className="text-xs font-semibold text-brand-700 whitespace-nowrap">
@@ -514,16 +546,22 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
                     }`}
                   />
                 </div>
-                <p className="text-xs text-muted">
+                <p className="text-[13px] text-muted leading-snug">
                   {step === 1
                     ? 'Start with your login details.'
-                    : 'Diet and allergen guardrails are enforced in code on every order.'}
+                    : 'Diet and allergen guardrails are enforced in code.'}
                 </p>
               </div>
             ) : (
               <div className="space-y-1">
-                <h2 className="text-xl font-bold tracking-[-0.015em] text-ink">Welcome back</h2>
-                <p className="text-xs text-muted">
+                <h2
+                  ref={stepHeadingRef}
+                  tabIndex={-1}
+                  className="text-xl font-bold tracking-[-0.015em] text-ink outline-none"
+                >
+                  Welcome back
+                </h2>
+                <p className="text-[13px] text-muted leading-snug">
                   Log in to view your cart, live orders, and safety shield.
                 </p>
               </div>
@@ -532,17 +570,18 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
             {/* Error Alert Banner */}
             {formError && (
               <div
+                ref={errorAlertRef}
                 role="alert"
-                className="rounded-input bg-red-50 border border-red-200 text-danger-text text-sm px-3.5 py-3 flex items-start gap-2.5"
+                className="rounded-input bg-red-50 border border-red-200 text-danger-text text-[13px] px-3.5 py-2.5 flex items-start gap-2.5 scroll-mt-4"
               >
                 <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-danger" aria-hidden="true" />
-                <div className="min-w-0 flex-1 space-y-1.5">
+                <div className="min-w-0 flex-1 space-y-1">
                   <p className="font-medium leading-snug">{formError}</p>
                   {emailExistsConflict && (
                     <button
                       type="button"
-                      onClick={() => switchMode('login', { keepEmail: true, focusPassword: true })}
-                      className="inline-flex items-center gap-1 text-xs font-bold text-brand-700 hover:text-brand-800 underline underline-offset-2 min-h-[44px] sm:min-h-[32px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-700 rounded"
+                      onClick={() => switchMode('login', { focusPassword: true })}
+                      className="inline-flex items-center gap-1 text-[13px] font-bold text-brand-700 hover:text-brand-800 underline underline-offset-2 min-h-[44px] sm:min-h-[32px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-700 rounded"
                     >
                       Log in with {email.trim() || 'this email'}
                       <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -554,9 +593,9 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
 
             {/* SIGNUP STEP 1 */}
             {mode === 'signup' && step === 1 && (
-              <div className="space-y-4">
+              <div className="space-y-3">
                 <div>
-                  <label htmlFor="auth-name" className="block text-sm font-medium text-ink mb-1.5">
+                  <label htmlFor="auth-name" className="block text-sm font-medium text-ink mb-1">
                     Full name
                   </label>
                   <input
@@ -575,14 +614,17 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
                     className={inputClass(Boolean(fieldErrors.name))}
                   />
                   {fieldErrors.name && (
-                    <p id="auth-name-err" className="mt-1.5 text-xs font-medium text-danger-text">
+                    <p
+                      id="auth-name-err"
+                      className="mt-1 text-[13px] font-medium text-danger-text leading-tight"
+                    >
                       {fieldErrors.name}
                     </p>
                   )}
                 </div>
 
                 <div>
-                  <label htmlFor="auth-email" className="block text-sm font-medium text-ink mb-1.5">
+                  <label htmlFor="auth-email" className="block text-sm font-medium text-ink mb-1">
                     Email
                   </label>
                   <input
@@ -603,7 +645,10 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
                     className={inputClass(Boolean(fieldErrors.email))}
                   />
                   {fieldErrors.email && (
-                    <p id="auth-email-err" className="mt-1.5 text-xs font-medium text-danger-text">
+                    <p
+                      id="auth-email-err"
+                      className="mt-1 text-[13px] font-medium text-danger-text leading-tight"
+                    >
                       {fieldErrors.email}
                     </p>
                   )}
@@ -612,7 +657,7 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
                 <div>
                   <label
                     htmlFor="auth-password"
-                    className="block text-sm font-medium text-ink mb-1.5"
+                    className="block text-sm font-medium text-ink mb-1"
                   >
                     Password
                   </label>
@@ -649,13 +694,16 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
                   </div>
 
                   {fieldErrors.password && (
-                    <p id="auth-pw-err" className="mt-1.5 text-xs font-medium text-danger-text">
+                    <p
+                      id="auth-pw-err"
+                      className="mt-1 text-[13px] font-medium text-danger-text leading-tight"
+                    >
                       {fieldErrors.password}
                     </p>
                   )}
 
                   {/* Password Strength Meter & Hint */}
-                  <div id="auth-pw-hint" className="mt-2.5 space-y-1.5">
+                  <div id="auth-pw-hint" className="mt-2 space-y-1">
                     <div className="flex items-center gap-1.5" aria-hidden="true">
                       {[1, 2, 3, 4].map((segment) => (
                         <span
@@ -666,7 +714,7 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
                         />
                       ))}
                     </div>
-                    <div className="flex items-start justify-between gap-2 text-xs">
+                    <div className="flex items-start justify-between gap-2 text-[13px]">
                       <span className="text-muted leading-snug">{strength.hint}</span>
                       {strength.label && (
                         <span className={`font-semibold whitespace-nowrap ${strength.textClass}`}>
@@ -689,7 +737,7 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
               <div className="space-y-3">
                 {/* Diet Segmented Control */}
                 <fieldset>
-                  <legend className="block text-sm font-medium text-ink mb-1.5">Diet</legend>
+                  <legend className="block text-sm font-medium text-ink mb-1">Diet</legend>
                   <div
                     role="radiogroup"
                     aria-label="Dietary preference"
@@ -720,11 +768,11 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
 
                 {/* Allergen Chips */}
                 <fieldset>
-                  <legend className="block text-sm font-medium text-ink mb-1">
+                  <legend className="block text-sm font-medium text-ink mb-0.5">
                     Allergens to block
                   </legend>
-                  <p className="text-xs text-muted mb-2">
-                    Select any allergens to enforce across every menu search and cart add.
+                  <p className="text-[13px] text-muted mb-2 leading-snug">
+                    Blocked across every menu search and cart add.
                   </p>
                   <div className="flex flex-wrap gap-2">
                     {ALLERGEN_OPTIONS.map((a) => {
@@ -750,11 +798,11 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
                   </div>
                 </fieldset>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label
                       htmlFor="auth-budget"
-                      className="block text-sm font-medium text-ink mb-1.5"
+                      className="block text-sm font-medium text-ink mb-1"
                     >
                       Default budget (₹)
                     </label>
@@ -779,7 +827,7 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
                     {fieldErrors.budget && (
                       <p
                         id="auth-budget-err"
-                        className="mt-1.5 text-xs font-medium text-danger-text"
+                        className="mt-1 text-[13px] font-medium text-danger-text leading-tight"
                       >
                         {fieldErrors.budget}
                       </p>
@@ -789,7 +837,7 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
                   <div>
                     <label
                       htmlFor="auth-city"
-                      className="block text-sm font-medium text-ink mb-1.5"
+                      className="block text-sm font-medium text-ink mb-1"
                     >
                       City
                     </label>
@@ -813,7 +861,10 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
                       ))}
                     </select>
                     {fieldErrors.city && (
-                      <p id="auth-city-err" className="mt-1.5 text-xs font-medium text-danger-text">
+                      <p
+                        id="auth-city-err"
+                        className="mt-1 text-[13px] font-medium text-danger-text leading-tight"
+                      >
                         {fieldErrors.city}
                       </p>
                     )}
@@ -823,7 +874,7 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
                 <div>
                   <label
                     htmlFor="auth-address"
-                    className="block text-sm font-medium text-ink mb-1.5"
+                    className="block text-sm font-medium text-ink mb-1"
                   >
                     Delivery address <span className="text-muted font-normal">(optional)</span>
                   </label>
@@ -843,7 +894,10 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
                     className={inputClass(Boolean(fieldErrors.address))}
                   />
                   {fieldErrors.address && (
-                    <p id="auth-address-err" className="mt-1.5 text-xs font-medium text-danger-text">
+                    <p
+                      id="auth-address-err"
+                      className="mt-1 text-[13px] font-medium text-danger-text leading-tight"
+                    >
                       {fieldErrors.address}
                     </p>
                   )}
@@ -859,7 +913,7 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
                       setFormError('');
                       setEmailExistsConflict(false);
                       setFieldErrors({});
-                      setStep(1);
+                      changeStep(1);
                     }}
                     className="shrink-0"
                   >
@@ -882,11 +936,11 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
 
             {/* LOGIN */}
             {mode === 'login' && (
-              <div className="space-y-4">
+              <div className="space-y-3">
                 <div>
                   <label
                     htmlFor="login-email"
-                    className="block text-sm font-medium text-ink mb-1.5"
+                    className="block text-sm font-medium text-ink mb-1"
                   >
                     Email
                   </label>
@@ -908,7 +962,10 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
                     className={inputClass(Boolean(fieldErrors.email))}
                   />
                   {fieldErrors.email && (
-                    <p id="login-email-err" className="mt-1.5 text-xs font-medium text-danger-text">
+                    <p
+                      id="login-email-err"
+                      className="mt-1 text-[13px] font-medium text-danger-text leading-tight"
+                    >
                       {fieldErrors.email}
                     </p>
                   )}
@@ -917,7 +974,7 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
                 <div>
                   <label
                     htmlFor="login-password"
-                    className="block text-sm font-medium text-ink mb-1.5"
+                    className="block text-sm font-medium text-ink mb-1"
                   >
                     Password
                   </label>
@@ -954,7 +1011,10 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
                     </button>
                   </div>
                   {fieldErrors.password && (
-                    <p id="login-pw-err" className="mt-1.5 text-xs font-medium text-danger-text">
+                    <p
+                      id="login-pw-err"
+                      className="mt-1 text-[13px] font-medium text-danger-text leading-tight"
+                    >
                       {fieldErrors.password}
                     </p>
                   )}
@@ -967,7 +1027,7 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
             )}
 
             {/* Footer safety note */}
-            <div className="pt-3 border-t border-border flex items-center justify-center gap-1.5 text-xs text-muted">
+            <div className="pt-2.5 border-t border-border flex items-center justify-center gap-1.5 text-[13px] text-muted">
               <ShieldCheck className="h-3.5 w-3.5 text-brand-700 shrink-0" aria-hidden="true" />
               <span>Your diet &amp; allergen rules are enforced on the server.</span>
             </div>

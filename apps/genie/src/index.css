@@ -43,6 +43,14 @@
   padding-top: max(0rem, env(safe-area-inset-top));
 }
 
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
 /* Warm subtle scrollbars */
 ::-webkit-scrollbar {
   width: 6px;
