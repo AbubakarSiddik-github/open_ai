@@ -100,6 +100,7 @@ export interface GenieMessage {
   toolTraces: ToolTraceEntry[];
   createdAt: string;
   streaming?: boolean;
+  errorMessage?: string;
 }
 
 export interface OrderView {

@@ -1,14 +1,16 @@
 import {
+  AlertCircle,
   AlertTriangle,
+  ArrowDown,
   CheckCircle2,
   Menu,
+  RotateCcw,
   ShieldAlert,
   ShieldCheck,
   ShoppingBag,
-  User,
   Wallet,
 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   cancelOrder,
   clearCart,
@@ -31,7 +33,7 @@ import { Composer } from './components/Composer';
 import { EmptyState } from './components/EmptyState';
 import { ProfileModal } from './components/ProfileModal';
 import { Sidebar } from './components/Sidebar';
-import { ToolTrace } from './components/ToolTrace';
+import { ToolTrace, getGuardrailLabel, isBlockedStep } from './components/ToolTrace';
 import { useVoice } from './hooks/useVoice';
 import type {
   CartView,
@@ -42,7 +44,7 @@ import type {
   ToolTraceEntry,
   UserProfile,
 } from './types';
-import { BrandMark, Sheet } from './ui';
+import { BrandMark, Button, Markdown, Sheet } from './ui';
 
 function formatDietLabel(diet: UserProfile['diet']): string {
   if (diet === 'eggetarian') return 'Egg';
@@ -59,6 +61,7 @@ export default function App() {
   const [activeConvId, setActiveConvId] = useState<string | null>(null);
   const [messages, setMessages] = useState<GenieMessage[]>([]);
   const [pendingPreview, setPendingPreview] = useState<PendingPreview | null>(null);
+  const [previewStale, setPreviewStale] = useState(false);
   const [cart, setCart] = useState<CartView | null>(null);
   const [orders, setOrders] = useState<OrderView[]>([]);
 
@@ -68,12 +71,14 @@ export default function App() {
     toolName: string;
     args: Record<string, unknown>;
   } | null>(null);
-  const [chatError, setChatError] = useState('');
+  const [showJumpToLatest, setShowJumpToLatest] = useState(false);
 
   const [showMobileCart, setShowMobileCart] = useState(false);
   const [showMobileSidebar, setShowMobileSidebar] = useState(false);
 
+  const chatScrollRef = useRef<HTMLDivElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const stickToBottomRef = useRef(true);
   const activeStreamRef = useRef<AbortController | null>(null);
   const sendMessageRef = useRef<(text: string) => Promise<void>>(async () => {});
 
@@ -97,10 +102,12 @@ export default function App() {
       const loaded = await loadConversation(first.id);
       setMessages(loaded.messages);
       setPendingPreview(loaded.conversation.pendingPreview);
+      setPreviewStale(false);
     } else {
       setActiveConvId(null);
       setMessages([]);
       setPendingPreview(null);
+      setPreviewStale(false);
     }
   };
 
@@ -143,28 +150,53 @@ export default function App() {
     return () => controller.abort();
   }, [user, orders.map((o) => `${o.id}:${o.status}`).join(',')]);
 
-  useEffect(() => {
-    if (messages.length === 0) return;
+  const handleChatScroll = useCallback(() => {
+    const el = chatScrollRef.current;
+    if (!el) return;
+    const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
+    const nearBottom = distance < 80;
+    stickToBottomRef.current = nearBottom;
+    setShowJumpToLatest(!nearBottom && messages.length > 0);
+  }, [messages.length]);
+
+  const jumpToLatest = useCallback(() => {
+    stickToBottomRef.current = true;
+    setShowJumpToLatest(false);
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, []);
+
+  useEffect(() => {
+    if (messages.length === 0) {
+      setShowJumpToLatest(false);
+      stickToBottomRef.current = true;
+      return;
+    }
+    if (stickToBottomRef.current) {
+      messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    }
   }, [messages, activeTool]);
 
   const handleSelectConversation = async (id: string) => {
     setActiveConvId(id);
-    setChatError('');
     setShowMobileSidebar(false);
+    stickToBottomRef.current = true;
+    setShowJumpToLatest(false);
     const loaded = await loadConversation(id);
     setMessages(loaded.messages);
     setPendingPreview(loaded.conversation.pendingPreview);
+    setPreviewStale(false);
   };
 
   const handleNewChat = async () => {
-    setChatError('');
     setShowMobileSidebar(false);
+    stickToBottomRef.current = true;
+    setShowJumpToLatest(false);
     const created = await createConversation();
     setConversations((prev) => [created.conversation, ...prev]);
     setActiveConvId(created.conversation.id);
     setMessages([]);
     setPendingPreview(null);
+    setPreviewStale(false);
   };
 
   const sendMessage = async (rawText: string) => {
@@ -172,10 +204,11 @@ export default function App() {
     if (!text || sending) return;
 
     voice.stopSpeaking();
-    setChatError('');
     setInput('');
     setSending(true);
     setActiveTool(null);
+    stickToBottomRef.current = true;
+    setShowJumpToLatest(false);
 
     const userMsgId = `local_u_${Date.now()}`;
     const assistantMsgId = `local_a_${Date.now()}`;
@@ -229,9 +262,11 @@ export default function App() {
             setCart(event.cart);
           } else if (event.type === 'preview') {
             setPendingPreview(event.preview);
+            setPreviewStale(false);
           } else if (event.type === 'done') {
             setActiveTool(null);
             setPendingPreview(event.pendingPreview);
+            setPreviewStale(false);
             setMessages((prev) =>
               prev.map((m) =>
                 m.id === assistantMsgId
@@ -251,15 +286,15 @@ export default function App() {
             voice.speak(event.content);
           } else if (event.type === 'error') {
             setActiveTool(null);
-            // Keep existing cart & pendingPreview state intact; never show raw provider details
-            setChatError(event.message);
+            // Keep existing cart & preview state intact, mark preview stale; single inline error
+            if (pendingPreview) setPreviewStale(true);
             setMessages((prev) =>
               prev.map((m) =>
                 m.id === assistantMsgId
                   ? {
                       ...m,
-                      content: m.content || event.message,
                       streaming: false,
+                      errorMessage: event.message,
                     }
                   : m
               )
@@ -270,11 +305,11 @@ export default function App() {
       );
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Failed to send message.';
-      setChatError(msg);
+      if (pendingPreview) setPreviewStale(true);
       setMessages((prev) =>
         prev.map((m) =>
           m.id === assistantMsgId
-            ? { ...m, content: m.content || `Error: ${msg}`, streaming: false }
+            ? { ...m, streaming: false, errorMessage: msg }
             : m
         )
       );
@@ -292,12 +327,20 @@ export default function App() {
     setCart(updated);
     // Any cart edit invalidates the old preview client-side as well (server also enforces!)
     setPendingPreview(null);
+    setPreviewStale(false);
   };
 
   const handleClearCart = async () => {
     const updated = await clearCart();
     setCart(updated);
     setPendingPreview(null);
+    setPreviewStale(false);
+  };
+
+  const handleRetryLast = () => {
+    if (sending) return;
+    const lastUser = [...messages].reverse().find((m) => m.role === 'user');
+    if (lastUser) void sendMessage(lastUser.content);
   };
 
   const handleCancelOrder = async (orderId: string) => {
@@ -481,77 +524,178 @@ export default function App() {
         </aside>
 
         {/* Independent Scrolling Chat Column + Sticky Composer */}
-        <main className="flex-1 flex flex-col min-w-0 min-h-0 bg-canvas">
-          <div className="flex-1 overflow-y-auto px-3 sm:px-5 py-4 space-y-4">
+        <main className="relative flex-1 flex flex-col min-w-0 min-h-0 bg-canvas">
+          <div
+            ref={chatScrollRef}
+            onScroll={handleChatScroll}
+            data-testid="chat-scroll-area"
+            className="flex-1 overflow-y-auto overflow-x-hidden px-3 sm:px-5 py-4 space-y-5"
+          >
             {messages.length === 0 ? (
               <EmptyState firstName={firstName} onSelectPrompt={(p) => void sendMessage(p)} />
             ) : (
-              <div className="max-w-chat mx-auto space-y-4">
-                {messages.map((msg) => (
-                  <div
-                    key={msg.id}
-                    className={`flex gap-3 ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}
-                  >
-                    {msg.role === 'assistant' && (
-                      <div className="shrink-0 mt-0.5">
-                        <BrandMark size="sm" iconOnly />
+              <div className="max-w-chat mx-auto space-y-5 min-w-0">
+                {messages.map((msg, idx) => {
+                  const isFirstAssistantOfTurn =
+                    msg.role === 'assistant' &&
+                    (idx === 0 || messages[idx - 1].role !== 'assistant');
+                  const blockedTraces =
+                    msg.role === 'assistant' ? msg.toolTraces.filter(isBlockedStep) : [];
+                  const blockedLabels = Array.from(
+                    new Set(
+                      blockedTraces
+                        .map((t) => getGuardrailLabel(t.errorCode))
+                        .filter((x): x is string => Boolean(x))
+                    )
+                  );
+                  const isLastMessage = idx === messages.length - 1;
+
+                  if (msg.role === 'user') {
+                    return (
+                      <div key={msg.id} className="flex justify-end min-w-0">
+                        <div className="max-w-[85%] sm:max-w-[75%] rounded-[20px] rounded-tr-[6px] bg-brand-700 text-white px-4 py-2.5 text-[15px] sm:text-base leading-[1.5] shadow-sm break-words [overflow-wrap:anywhere] whitespace-pre-wrap">
+                          {msg.content}
+                        </div>
                       </div>
-                    )}
-                    <div
-                      className={`max-w-[85%] min-w-0 ${
-                        msg.role === 'user' ? 'order-first' : ''
-                      }`}
-                    >
-                      {msg.role === 'assistant' && (
+                    );
+                  }
+
+                  return (
+                    <div key={msg.id} className="flex gap-3 items-start min-w-0">
+                      <div className="w-7 shrink-0 mt-0.5">
+                        {isFirstAssistantOfTurn && <BrandMark size="sm" iconOnly />}
+                      </div>
+
+                      <div className="flex-1 min-w-0 space-y-2">
                         <ToolTrace
                           traces={msg.toolTraces}
                           activeTool={msg.streaming ? activeTool : null}
                         />
-                      )}
-                      <div
-                        className={`rounded-2xl px-4 py-2.5 text-sm whitespace-pre-wrap leading-relaxed ${
-                          msg.role === 'user'
-                            ? 'bg-brand-700 text-white rounded-tr-sm'
-                            : 'bg-surface border border-border text-ink rounded-tl-sm shadow-sm'
-                        }`}
-                      >
-                        {msg.content || (msg.streaming ? '...' : '')}
-                        {msg.streaming && (
-                          <span className="inline-block w-1.5 h-4 bg-brand-600 ml-1 align-middle animate-pulse" />
+
+                        {/* Blocked-for-your-safety callout above assistant text */}
+                        {blockedTraces.length > 0 && (
+                          <div
+                            role="status"
+                            className="rounded-card bg-red-50 border border-red-200 px-3.5 py-2.5 flex items-start gap-2.5 text-danger-text max-w-full"
+                          >
+                            <ShieldAlert
+                              className="h-4 w-4 shrink-0 mt-0.5 text-danger"
+                              aria-hidden="true"
+                            />
+                            <div className="min-w-0 text-xs leading-snug space-y-0.5">
+                              <p className="font-bold">Blocked for your safety</p>
+                              {blockedLabels.length > 0 && (
+                                <p className="font-medium">{blockedLabels.join(' · ')}</p>
+                              )}
+                            </div>
+                          </div>
+                        )}
+
+                        {/* No-bubble sanitized Markdown at 16px / 1.6 */}
+                        {(msg.content || msg.streaming) && (
+                          <div
+                            aria-live={msg.streaming ? 'polite' : undefined}
+                            className="min-w-0 max-w-full"
+                          >
+                            {msg.content ? (
+                              <Markdown content={msg.content} />
+                            ) : (
+                              msg.streaming && !activeTool && (
+                                <p className="text-base text-muted">Thinking...</p>
+                              )
+                            )}
+                            {msg.streaming && (
+                              <span
+                                aria-hidden="true"
+                                className="inline-block w-1.5 h-4 bg-brand-700 ml-1 align-middle animate-pulse rounded-sm"
+                              />
+                            )}
+                          </div>
+                        )}
+
+                        {/* Single inline error with Retry button (resends last user message only when clicked) */}
+                        {msg.errorMessage && (
+                          <div
+                            role="alert"
+                            className="rounded-card bg-red-50 border border-red-200 px-3.5 py-3 flex flex-wrap items-center justify-between gap-3 text-danger-text max-w-full"
+                          >
+                            <div className="flex items-start gap-2 min-w-0 flex-1">
+                              <AlertCircle
+                                className="h-4 w-4 shrink-0 mt-0.5 text-danger"
+                                aria-hidden="true"
+                              />
+                              <p className="text-sm font-medium leading-snug break-words [overflow-wrap:anywhere]">
+                                {msg.errorMessage}
+                              </p>
+                            </div>
+                            {isLastMessage && (
+                              <Button
+                                type="button"
+                                variant="secondary"
+                                size="sm"
+                                disabled={sending}
+                                onClick={handleRetryLast}
+                                className="shrink-0"
+                              >
+                                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                                <span>Retry</span>
+                              </Button>
+                            )}
+                          </div>
                         )}
                       </div>
                     </div>
-                    {msg.role === 'user' && (
-                      <div className="h-7 w-7 rounded-lg bg-border text-ink flex items-center justify-center shrink-0 mt-0.5">
-                        <User className="h-4 w-4" aria-hidden="true" />
-                      </div>
-                    )}
-                  </div>
-                ))}
+                  );
+                })}
 
-                {/* Inline Order Preview Card when awaiting confirmation */}
+                {/* Inline Order Preview Card (dimmed + "Out of date" if stale after error) */}
                 {pendingPreview && !sending && (
-                  <div className="ml-10 rounded-card border border-emerald-200 bg-emerald-50/90 p-4 space-y-2.5 max-w-md shadow-sm">
-                    <div className="flex items-center gap-2 text-[#065F46] font-semibold text-sm">
-                      <CheckCircle2 className="h-4 w-4 text-success-fill" aria-hidden="true" />
-                      <span>
-                        {pendingPreview.requiresHighValueConfirmation &&
-                        pendingPreview.highValueSecondPromptSent
-                          ? 'Second confirmation required (> ₹2,000)'
-                          : `Confirm order from ${pendingPreview.restaurantName}`}
-                      </span>
+                  <div
+                    data-testid="inline-preview-card"
+                    className={`sm:ml-10 rounded-card border p-4 space-y-2.5 max-w-md shadow-sm transition ${
+                      previewStale
+                        ? 'border-border bg-surface opacity-60'
+                        : 'border-emerald-200 bg-emerald-50/90'
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div
+                        className={`flex items-center gap-2 font-semibold text-sm ${
+                          previewStale ? 'text-muted' : 'text-[#065F46]'
+                        }`}
+                      >
+                        {previewStale ? (
+                          <AlertTriangle className="h-4 w-4 text-warning shrink-0" aria-hidden="true" />
+                        ) : (
+                          <CheckCircle2
+                            className="h-4 w-4 text-success-fill shrink-0"
+                            aria-hidden="true"
+                          />
+                        )}
+                        <span>
+                          {pendingPreview.requiresHighValueConfirmation &&
+                          pendingPreview.highValueSecondPromptSent
+                            ? 'Second confirmation required (> ₹2,000)'
+                            : `Confirm order from ${pendingPreview.restaurantName}`}
+                        </span>
+                      </div>
+                      {previewStale && (
+                        <span className="inline-flex items-center rounded-pill bg-warning-bg border border-amber-200 px-2.5 py-0.5 text-xs font-semibold text-warning whitespace-nowrap">
+                          Out of date
+                        </span>
+                      )}
                     </div>
                     <ul className="text-xs text-ink space-y-1">
                       {pendingPreview.items.map((item) => (
-                        <li key={item.dishId} className="flex justify-between">
-                          <span>
+                        <li key={item.dishId} className="flex justify-between gap-2">
+                          <span className="min-w-0 break-words">
                             {item.quantity}× {item.name}
                           </span>
-                          <span className="tabular-nums">₹{item.lineTotal}</span>
+                          <span className="tabular-nums shrink-0">₹{item.lineTotal}</span>
                         </li>
                       ))}
                     </ul>
-                    <div className="text-xs font-bold text-ink flex justify-between pt-2 border-t border-emerald-200">
+                    <div className="text-xs font-bold text-ink flex justify-between pt-2 border-t border-border/70">
                       <span>Total · ETA {pendingPreview.etaMinutes}m</span>
                       <span className="tabular-nums">₹{pendingPreview.totalAmount}</span>
                     </div>
@@ -564,15 +708,17 @@ export default function App() {
                     <div className="flex gap-2 pt-1">
                       <button
                         type="button"
+                        disabled={previewStale}
                         onClick={() => void sendMessage('yes')}
-                        className="flex-1 min-h-[44px] sm:min-h-[38px] rounded-input bg-success-fill hover:bg-success-hover text-white text-xs font-semibold transition"
+                        className="flex-1 min-h-[44px] sm:min-h-[38px] rounded-input bg-success-fill hover:bg-success-hover text-white text-xs font-semibold transition disabled:opacity-50 disabled:cursor-not-allowed"
                       >
                         Yes, place order
                       </button>
                       <button
                         type="button"
+                        disabled={previewStale}
                         onClick={() => void sendMessage('wait')}
-                        className="min-h-[44px] sm:min-h-[38px] px-4 rounded-input bg-surface border border-border text-ink text-xs font-semibold hover:bg-canvas transition"
+                        className="min-h-[44px] sm:min-h-[38px] px-4 rounded-input bg-surface border border-border text-ink text-xs font-semibold hover:bg-canvas transition disabled:opacity-50 disabled:cursor-not-allowed"
                       >
                         Not yet
                       </button>
@@ -580,18 +726,22 @@ export default function App() {
                   </div>
                 )}
 
-                {chatError && (
-                  <div
-                    role="alert"
-                    className="max-w-md ml-10 rounded-input bg-red-50 border border-red-200 text-danger-text text-xs font-medium px-3 py-2"
-                  >
-                    {chatError}
-                  </div>
-                )}
                 <div ref={messagesEndRef} />
               </div>
             )}
           </div>
+
+          {/* Floating Jump-to-Latest Button */}
+          {showJumpToLatest && (
+            <button
+              type="button"
+              onClick={jumpToLatest}
+              className="absolute bottom-[136px] sm:bottom-[108px] left-1/2 -translate-x-1/2 z-10 min-h-[44px] sm:min-h-[36px] inline-flex items-center gap-1.5 rounded-pill bg-surface border border-border px-4 py-1.5 text-xs font-bold text-ink shadow-md hover:bg-brand-50 hover:border-brand-200 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-700"
+            >
+              <ArrowDown className="h-3.5 w-3.5 text-brand-700" aria-hidden="true" />
+              <span>Jump to latest</span>
+            </button>
+          )}
 
           {/* Sticky Bottom Composer */}
           <Composer

@@ -12,7 +12,9 @@ export interface MarkdownProps {
  */
 export function Markdown({ content, className = '' }: MarkdownProps) {
   return (
-    <div className={`text-base leading-[1.6] text-ink space-y-2.5 break-words ${className}`}>
+    <div
+      className={`text-base leading-[1.6] text-ink space-y-2.5 min-w-0 max-w-full break-words [overflow-wrap:anywhere] ${className}`}
+    >
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         skipHtml
@@ -60,13 +62,13 @@ export function Markdown({ content, className = '' }: MarkdownProps) {
               href={href}
               target="_blank"
               rel="noopener noreferrer"
-              className="text-brand-700 font-medium underline underline-offset-2 hover:text-brand-600"
+              className="text-brand-700 font-medium underline underline-offset-2 hover:text-brand-800 break-all"
             >
               {children}
             </a>
           ),
           table: ({ children }) => (
-            <div className="overflow-x-auto rounded-input border border-border">
+            <div className="max-w-full overflow-x-auto rounded-input border border-border bg-surface">
               <table className="w-full text-sm text-left tabular-nums">{children}</table>
             </div>
           ),
