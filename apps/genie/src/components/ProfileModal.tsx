@@ -73,7 +73,7 @@ export function ProfileModal({ user, onClose, onSaved, onLogout }: ProfileModalP
       const updated = await updateProfile({
         name: trimmedName,
         city,
-        address: address.trim(),
+        address: address.trim() || undefined,
         diet,
         allergens,
         defaultBudget: budgetNum,

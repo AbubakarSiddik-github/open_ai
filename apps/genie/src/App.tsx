@@ -93,6 +93,8 @@ export default function App() {
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const stickToBottomRef = useRef(true);
   const prevOrderStatusRef = useRef<Map<string, OrderView['status']>>(new Map());
+  const latestPreviewRef = useRef<PendingPreview | null>(null);
+  latestPreviewRef.current = pendingPreview;
   const activeStreamRef = useRef<AbortController | null>(null);
   const sendMessageRef = useRef<(text: string) => Promise<void>>(async () => {});
 
@@ -238,22 +240,38 @@ export default function App() {
     setShowMobileSidebar(false);
     stickToBottomRef.current = true;
     setShowJumpToLatest(false);
-    const loaded = await loadConversation(id);
-    setMessages(loaded.messages);
-    setPendingPreview(loaded.conversation.pendingPreview);
-    setPreviewStale(false);
+    try {
+      const loaded = await loadConversation(id);
+      setMessages(loaded.messages);
+      setPendingPreview(loaded.conversation.pendingPreview);
+      setPreviewStale(false);
+    } catch (err) {
+      pushToast({
+        tone: 'danger',
+        title: 'Could not open chat',
+        description: err instanceof Error ? err.message : 'Please try again.',
+      });
+    }
   };
 
   const handleNewChat = async () => {
     setShowMobileSidebar(false);
     stickToBottomRef.current = true;
     setShowJumpToLatest(false);
-    const created = await createConversation();
-    setConversations((prev) => [created.conversation, ...prev]);
-    setActiveConvId(created.conversation.id);
-    setMessages([]);
-    setPendingPreview(null);
-    setPreviewStale(false);
+    try {
+      const created = await createConversation();
+      setConversations((prev) => [created.conversation, ...prev]);
+      setActiveConvId(created.conversation.id);
+      setMessages([]);
+      setPendingPreview(null);
+      setPreviewStale(false);
+    } catch (err) {
+      pushToast({
+        tone: 'danger',
+        title: 'Could not start a new chat',
+        description: err instanceof Error ? err.message : 'Please try again.',
+      });
+    }
   };
 
   const sendMessage = async (rawText: string) => {
@@ -318,10 +336,12 @@ export default function App() {
           } else if (event.type === 'cart') {
             setCart(event.cart);
           } else if (event.type === 'preview') {
+            latestPreviewRef.current = event.preview;
             setPendingPreview(event.preview);
             setPreviewStale(false);
           } else if (event.type === 'done') {
             setActiveTool(null);
+            latestPreviewRef.current = event.pendingPreview;
             setPendingPreview(event.pendingPreview);
             setPreviewStale(false);
             setMessages((prev) =>
@@ -344,7 +364,7 @@ export default function App() {
           } else if (event.type === 'error') {
             setActiveTool(null);
             // Keep existing cart & preview state intact, mark preview stale; single inline error
-            if (pendingPreview) setPreviewStale(true);
+            if (latestPreviewRef.current) setPreviewStale(true);
             setMessages((prev) =>
               prev.map((m) =>
                 m.id === assistantMsgId
@@ -362,7 +382,7 @@ export default function App() {
       );
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Failed to send message.';
-      if (pendingPreview) setPreviewStale(true);
+      if (latestPreviewRef.current) setPreviewStale(true);
       setMessages((prev) =>
         prev.map((m) =>
           m.id === assistantMsgId
@@ -393,7 +413,7 @@ export default function App() {
               i.dishId === dishId ? { ...i, quantity: qty, lineTotal: i.unitPrice * qty } : i
             );
       const subtotal = nextItems.reduce((s, i) => s + i.lineTotal, 0);
-      const deliveryFee = nextItems.length === 0 ? 0 : subtotal >= 500 ? 0 : 30;
+      const deliveryFee = subtotal === 0 || subtotal >= 499 ? 0 : 30;
       const taxes = Math.round(subtotal * 0.05);
       const totalAmount = subtotal + deliveryFee + taxes;
       setCart({
@@ -447,14 +467,22 @@ export default function App() {
   };
 
   const handleCancelOrder = async (orderId: string) => {
-    const updated = await cancelOrder(orderId);
-    prevOrderStatusRef.current.set(updated.id, updated.status);
-    setOrders((prev) => prev.map((o) => (o.id === orderId ? updated : o)));
-    pushToast({
-      tone: 'warning',
-      title: `Order ${updated.id} cancelled`,
-      description: updated.restaurantName,
-    });
+    try {
+      const updated = await cancelOrder(orderId);
+      prevOrderStatusRef.current.set(updated.id, updated.status);
+      setOrders((prev) => prev.map((o) => (o.id === orderId ? updated : o)));
+      pushToast({
+        tone: 'warning',
+        title: `Order ${updated.id} cancelled`,
+        description: updated.restaurantName,
+      });
+    } catch (err) {
+      pushToast({
+        tone: 'danger',
+        title: 'Could not cancel order',
+        description: err instanceof Error ? err.message : 'Order may already be out for delivery.',
+      });
+    }
   };
 
   const handleTrackOrder = (orderId: string) => {

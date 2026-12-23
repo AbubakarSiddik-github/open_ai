@@ -65,6 +65,8 @@ function getActiveStepLabel(toolName: string): string {
       return 'Placing order...';
     case 'track_order':
       return 'Checking order status...';
+    case 'cancel_order':
+      return 'Cancelling order...';
     default:
       return `Running ${toolName.replace(/_/g, ' ')}...`;
   }
@@ -101,6 +103,8 @@ function getStepChipLabel(trace: ToolTraceEntry): string {
       return 'Placed order';
     case 'track_order':
       return 'Checked order status';
+    case 'cancel_order':
+      return 'Cancelled order';
     default: {
       const clean = trace.toolName.replace(/_/g, ' ');
       return clean.charAt(0).toUpperCase() + clean.slice(1);
