@@ -1,8 +1,6 @@
 import {
   AlertCircle,
-  AlertTriangle,
   ArrowDown,
-  CheckCircle2,
   Menu,
   RotateCcw,
   ShieldAlert,
@@ -31,6 +29,7 @@ import { AvatarMenu } from './components/AvatarMenu';
 import { CartPanel } from './components/CartPanel';
 import { Composer } from './components/Composer';
 import { EmptyState } from './components/EmptyState';
+import { OrderConfirmCard } from './components/OrderConfirmCard';
 import { ProfileModal } from './components/ProfileModal';
 import { Sidebar } from './components/Sidebar';
 import { ToolTrace, getGuardrailLabel, isBlockedStep } from './components/ToolTrace';
@@ -63,6 +62,7 @@ export default function App() {
   const [pendingPreview, setPendingPreview] = useState<PendingPreview | null>(null);
   const [previewStale, setPreviewStale] = useState(false);
   const [cart, setCart] = useState<CartView | null>(null);
+  const [cartError, setCartError] = useState('');
   const [orders, setOrders] = useState<OrderView[]>([]);
 
   const [input, setInput] = useState('');
@@ -323,18 +323,64 @@ export default function App() {
   sendMessageRef.current = sendMessage;
 
   const handleUpdateQty = async (dishId: string, qty: number) => {
-    const updated = await updateCartItemQty(dishId, qty);
-    setCart(updated);
-    // Any cart edit invalidates the old preview client-side as well (server also enforces!)
+    setCartError('');
+    const prevCart = cart;
+    const prevPreview = pendingPreview;
+
+    // Optimistic update
+    if (prevCart) {
+      const nextItems =
+        qty <= 0
+          ? prevCart.items.filter((i) => i.dishId !== dishId)
+          : prevCart.items.map((i) =>
+              i.dishId === dishId ? { ...i, quantity: qty, lineTotal: i.unitPrice * qty } : i
+            );
+      const subtotal = nextItems.reduce((s, i) => s + i.lineTotal, 0);
+      const deliveryFee = nextItems.length === 0 ? 0 : subtotal >= 500 ? 0 : 30;
+      const taxes = Math.round(subtotal * 0.05);
+      const totalAmount = subtotal + deliveryFee + taxes;
+      setCart({
+        ...prevCart,
+        items: nextItems,
+        itemCount: nextItems.reduce((s, i) => s + i.quantity, 0),
+        subtotal,
+        deliveryFee,
+        taxes,
+        totalAmount,
+        requiresHighValueConfirm: totalAmount > 2000,
+        exceedsUserBudget: user ? totalAmount > user.defaultBudget : false,
+      });
+    }
     setPendingPreview(null);
     setPreviewStale(false);
+
+    try {
+      const updated = await updateCartItemQty(dishId, qty);
+      setCart(updated);
+    } catch (err) {
+      // Roll back optimistic state on error
+      setCart(prevCart);
+      setPendingPreview(prevPreview);
+      setCartError(err instanceof Error ? err.message : 'Could not update quantity. Please try again.');
+    }
   };
 
   const handleClearCart = async () => {
-    const updated = await clearCart();
-    setCart(updated);
-    setPendingPreview(null);
-    setPreviewStale(false);
+    setCartError('');
+    try {
+      const updated = await clearCart();
+      setCart(updated);
+      setPendingPreview(null);
+      setPreviewStale(false);
+    } catch (err) {
+      setCartError(err instanceof Error ? err.message : 'Could not clear cart.');
+    }
+  };
+
+  const handleScrollToConfirm = () => {
+    document
+      .getElementById('order-confirm-card')
+      ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
   };
 
   const handleRetryLast = () => {
@@ -648,88 +694,43 @@ export default function App() {
                   );
                 })}
 
-                {/* Inline Order Preview Card (dimmed + "Out of date" if stale after error) */}
+                {/* Single Order Confirmation Card in chat */}
                 {pendingPreview && !sending && (
-                  <div
-                    data-testid="inline-preview-card"
-                    className={`sm:ml-10 rounded-card border p-4 space-y-2.5 max-w-md shadow-sm transition ${
-                      previewStale
-                        ? 'border-border bg-surface opacity-60'
-                        : 'border-emerald-200 bg-emerald-50/90'
-                    }`}
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div
-                        className={`flex items-center gap-2 font-semibold text-sm ${
-                          previewStale ? 'text-muted' : 'text-[#065F46]'
-                        }`}
-                      >
-                        {previewStale ? (
-                          <AlertTriangle className="h-4 w-4 text-warning shrink-0" aria-hidden="true" />
-                        ) : (
-                          <CheckCircle2
-                            className="h-4 w-4 text-success-fill shrink-0"
-                            aria-hidden="true"
-                          />
-                        )}
-                        <span>
-                          {pendingPreview.requiresHighValueConfirmation &&
-                          pendingPreview.highValueSecondPromptSent
-                            ? 'Second confirmation required (> ₹2,000)'
-                            : `Confirm order from ${pendingPreview.restaurantName}`}
-                        </span>
-                      </div>
-                      {previewStale && (
-                        <span className="inline-flex items-center rounded-pill bg-warning-bg border border-amber-200 px-2.5 py-0.5 text-xs font-semibold text-warning whitespace-nowrap">
-                          Out of date
-                        </span>
-                      )}
-                    </div>
-                    <ul className="text-xs text-ink space-y-1">
-                      {pendingPreview.items.map((item) => (
-                        <li key={item.dishId} className="flex justify-between gap-2">
-                          <span className="min-w-0 break-words">
-                            {item.quantity}× {item.name}
-                          </span>
-                          <span className="tabular-nums shrink-0">₹{item.lineTotal}</span>
-                        </li>
-                      ))}
-                    </ul>
-                    <div className="text-xs font-bold text-ink flex justify-between pt-2 border-t border-border/70">
-                      <span>Total · ETA {pendingPreview.etaMinutes}m</span>
-                      <span className="tabular-nums">₹{pendingPreview.totalAmount}</span>
-                    </div>
-                    {pendingPreview.warnings.length > 0 && (
-                      <div className="text-xs text-warning bg-warning-bg border border-amber-200 rounded-input p-2 flex gap-1.5">
-                        <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5" aria-hidden="true" />
-                        <span>{pendingPreview.warnings.join(' ')}</span>
-                      </div>
-                    )}
-                    <div className="flex gap-2 pt-1">
-                      <button
-                        type="button"
-                        disabled={previewStale}
-                        onClick={() => void sendMessage('yes')}
-                        className="flex-1 min-h-[44px] sm:min-h-[38px] rounded-input bg-success-fill hover:bg-success-hover text-white text-xs font-semibold transition disabled:opacity-50 disabled:cursor-not-allowed"
-                      >
-                        Yes, place order
-                      </button>
-                      <button
-                        type="button"
-                        disabled={previewStale}
-                        onClick={() => void sendMessage('wait')}
-                        className="min-h-[44px] sm:min-h-[38px] px-4 rounded-input bg-surface border border-border text-ink text-xs font-semibold hover:bg-canvas transition disabled:opacity-50 disabled:cursor-not-allowed"
-                      >
-                        Not yet
-                      </button>
-                    </div>
-                  </div>
+                  <OrderConfirmCard
+                    preview={pendingPreview}
+                    cartItems={cart?.items}
+                    cuisine={cart?.restaurant?.cuisine}
+                    stale={previewStale}
+                    busy={sending}
+                    onConfirm={() => void sendMessage('yes')}
+                    onCancel={() => void sendMessage('wait')}
+                  />
                 )}
 
                 <div ref={messagesEndRef} />
               </div>
             )}
           </div>
+
+          {/* Mobile floating cart bar above the composer */}
+          {cart && cart.itemCount > 0 && (
+            <div className="lg:hidden px-3 pt-2 bg-canvas">
+              <button
+                type="button"
+                data-testid="mobile-cart-bar"
+                onClick={() => setShowMobileCart(true)}
+                className="w-full min-h-[48px] rounded-input bg-brand-700 hover:bg-brand-800 text-white px-4 py-2.5 shadow-md flex items-center justify-between gap-3 text-sm font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-700 focus-visible:ring-offset-1"
+              >
+                <span className="inline-flex items-center gap-2 tabular-nums">
+                  <ShoppingBag className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span>
+                    {cart.itemCount} item{cart.itemCount === 1 ? '' : 's'} · ₹{cart.totalAmount}
+                  </span>
+                </span>
+                <span className="text-xs font-bold whitespace-nowrap">View cart →</span>
+              </button>
+            </div>
+          )}
 
           {/* Floating Jump-to-Latest Button */}
           {showJumpToLatest && (
@@ -764,6 +765,8 @@ export default function App() {
             onClearCart={handleClearCart}
             onQuickConfirm={(text) => void sendMessage(text)}
             onCancelOrder={handleCancelOrder}
+            onScrollToConfirm={handleScrollToConfirm}
+            cartError={cartError}
             busy={sending}
           />
         </div>
@@ -784,11 +787,11 @@ export default function App() {
         />
       </Sheet>
 
-      {/* Mobile / Tablet Cart Drawer */}
+      {/* Mobile / Tablet Cart Drawer (bottom Sheet with drag handle) */}
       <Sheet
         open={showMobileCart}
         onClose={() => setShowMobileCart(false)}
-        side="right"
+        side="bottom"
       >
         <CartPanel
           cart={cart}
@@ -799,6 +802,8 @@ export default function App() {
           onClearCart={handleClearCart}
           onQuickConfirm={(text) => void sendMessage(text)}
           onCancelOrder={handleCancelOrder}
+          onScrollToConfirm={handleScrollToConfirm}
+          cartError={cartError}
           busy={sending}
           onCloseMobile={() => setShowMobileCart(false)}
         />
