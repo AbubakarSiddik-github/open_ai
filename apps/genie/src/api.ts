@@ -20,6 +20,17 @@ export function setStoredToken(token: string | null): void {
   else localStorage.removeItem(TOKEN_KEY);
 }
 
+export class ApiError extends Error {
+  status: number;
+  code?: string;
+  constructor(message: string, status: number, code?: string) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.code = code;
+  }
+}
+
 async function apiFetch<T>(
   path: string,
   options: RequestInit = {},
@@ -35,7 +46,11 @@ async function apiFetch<T>(
   const res = await fetch(`${API_BASE}${path}`, { ...options, headers });
   const data = (await res.json().catch(() => ({}))) as { message?: string; error?: string };
   if (!res.ok) {
-    throw new Error(data.message ?? data.error ?? `Request failed (${res.status})`);
+    throw new ApiError(
+      data.message ?? data.error ?? `Request failed (${res.status})`,
+      res.status,
+      data.error
+    );
   }
   return data as T;
 }
