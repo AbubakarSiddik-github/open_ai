@@ -30,6 +30,7 @@ import { CartPanel } from './components/CartPanel';
 import { Composer } from './components/Composer';
 import { EmptyState } from './components/EmptyState';
 import { OrderConfirmCard } from './components/OrderConfirmCard';
+import { OrderPlacedCard } from './components/OrderPlacedCard';
 import { ProfileModal } from './components/ProfileModal';
 import { Sidebar } from './components/Sidebar';
 import { ToolTrace, getGuardrailLabel, isBlockedStep } from './components/ToolTrace';
@@ -43,7 +44,7 @@ import type {
   ToolTraceEntry,
   UserProfile,
 } from './types';
-import { BrandMark, Button, Markdown, Sheet } from './ui';
+import { BrandMark, Button, Markdown, Sheet, ToastRegion, type ToastItem } from './ui';
 
 function formatDietLabel(diet: UserProfile['diet']): string {
   if (diet === 'eggetarian') return 'Egg';
@@ -75,12 +76,28 @@ export default function App() {
 
   const [showMobileCart, setShowMobileCart] = useState(false);
   const [showMobileSidebar, setShowMobileSidebar] = useState(false);
+  const [panelTab, setPanelTab] = useState<'cart' | 'orders'>('cart');
+  const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
 
   const chatScrollRef = useRef<HTMLDivElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const stickToBottomRef = useRef(true);
+  const prevOrderStatusRef = useRef<Map<string, OrderView['status']>>(new Map());
   const activeStreamRef = useRef<AbortController | null>(null);
   const sendMessageRef = useRef<(text: string) => Promise<void>>(async () => {});
+
+  const pushToast = useCallback((item: Omit<ToastItem, 'id'>) => {
+    const id = `toast_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    setToasts((prev) => [...prev.slice(-2), { ...item, id }]);
+    window.setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 4500);
+  }, []);
+
+  const dismissToast = useCallback((id: string) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
 
   const voice = useVoice((transcript) => {
     void sendMessageRef.current(transcript);
@@ -129,9 +146,14 @@ export default function App() {
       .finally(() => setBooting(false));
   }, []);
 
-  // Subscribe to SSE live order updates for active orders
+  // Subscribe to SSE live order updates for active orders + emit Toast on status change
   useEffect(() => {
     if (!user) return;
+    for (const o of orders) {
+      if (!prevOrderStatusRef.current.has(o.id)) {
+        prevOrderStatusRef.current.set(o.id, o.status);
+      }
+    }
     const activeOrders = orders.filter((o) =>
       ['PLACED', 'ACCEPTED', 'PREPARING', 'OUT_FOR_DELIVERY'].includes(o.status)
     );
@@ -142,13 +164,28 @@ export default function App() {
       void subscribeOrderStream(
         order.id,
         (updated) => {
+          const prevStatus = prevOrderStatusRef.current.get(updated.id);
+          prevOrderStatusRef.current.set(updated.id, updated.status);
+          if (prevStatus && prevStatus !== updated.status) {
+            const label = updated.status.replace(/_/g, ' ').toLowerCase();
+            pushToast({
+              tone:
+                updated.status === 'DELIVERED'
+                  ? 'success'
+                  : updated.status === 'CANCELLED'
+                    ? 'danger'
+                    : 'info',
+              title: `${updated.id}: ${label.charAt(0).toUpperCase() + label.slice(1)}`,
+              description: `${updated.restaurantName} · ETA ${updated.etaMinutes} min`,
+            });
+          }
           setOrders((prev) => prev.map((o) => (o.id === updated.id ? updated : o)));
         },
         controller.signal
       );
     }
     return () => controller.abort();
-  }, [user, orders.map((o) => `${o.id}:${o.status}`).join(',')]);
+  }, [user, orders.map((o) => `${o.id}:${o.status}`).join(','), pushToast]);
 
   const handleChatScroll = useCallback(() => {
     const el = chatScrollRef.current;
@@ -391,7 +428,21 @@ export default function App() {
 
   const handleCancelOrder = async (orderId: string) => {
     const updated = await cancelOrder(orderId);
+    prevOrderStatusRef.current.set(updated.id, updated.status);
     setOrders((prev) => prev.map((o) => (o.id === orderId ? updated : o)));
+    pushToast({
+      tone: 'warning',
+      title: `Order ${updated.id} cancelled`,
+      description: updated.restaurantName,
+    });
+  };
+
+  const handleTrackOrder = (orderId: string) => {
+    setPanelTab('orders');
+    setSelectedOrderId(orderId);
+    if (window.innerWidth < 1100) {
+      setShowMobileCart(true);
+    }
   };
 
   const handleLogout = () => {
@@ -594,6 +645,15 @@ export default function App() {
                         .filter((x): x is string => Boolean(x))
                     )
                   );
+                  const placeTrace =
+                    msg.role === 'assistant'
+                      ? msg.toolTraces.find((t) => t.toolName === 'place_order' && !t.isError)
+                      : undefined;
+                  const matchedOrder = placeTrace
+                    ? orders.find(
+                        (o) => placeTrace.summary.includes(o.id) || msg.content.includes(o.id)
+                      )
+                    : undefined;
                   const isLastMessage = idx === messages.length - 1;
 
                   if (msg.role === 'user') {
@@ -689,6 +749,14 @@ export default function App() {
                             )}
                           </div>
                         )}
+
+                        {/* Order Placed success card in chat */}
+                        {matchedOrder && (
+                          <OrderPlacedCard
+                            order={matchedOrder}
+                            onTrackOrder={handleTrackOrder}
+                          />
+                        )}
                       </div>
                     </div>
                   );
@@ -767,6 +835,10 @@ export default function App() {
             onCancelOrder={handleCancelOrder}
             onScrollToConfirm={handleScrollToConfirm}
             cartError={cartError}
+            activeTab={panelTab}
+            onTabChange={setPanelTab}
+            selectedOrderId={selectedOrderId}
+            onSelectOrder={setSelectedOrderId}
             busy={sending}
           />
         </div>
@@ -804,10 +876,16 @@ export default function App() {
           onCancelOrder={handleCancelOrder}
           onScrollToConfirm={handleScrollToConfirm}
           cartError={cartError}
+          activeTab={panelTab}
+          onTabChange={setPanelTab}
+          selectedOrderId={selectedOrderId}
+          onSelectOrder={setSelectedOrderId}
           busy={sending}
           onCloseMobile={() => setShowMobileCart(false)}
         />
       </Sheet>
+
+      <ToastRegion items={toasts} onDismiss={dismissToast} />
 
       {showProfile && (
         <ProfileModal
