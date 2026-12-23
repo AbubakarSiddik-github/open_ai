@@ -1,7 +1,7 @@
-import { Utensils } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { login, setStoredToken, signup } from '../api';
 import { ALLERGEN_OPTIONS, CITIES, type DietType, type UserProfile } from '../types';
+import { BrandMark } from '../ui';
 
 interface AuthScreenProps {
   onAuthenticated: (user: UserProfile) => void;
@@ -54,14 +54,9 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
   return (
     <div className="min-h-screen bg-gradient-to-br from-orange-50 via-stone-50 to-amber-50 flex items-center justify-center p-4">
       <div className="w-full max-w-md bg-white rounded-2xl shadow-xl border border-stone-200 overflow-hidden">
-        <div className="bg-orange-600 px-6 py-5 text-white flex items-center gap-3">
-          <div className="h-10 w-10 rounded-xl bg-white/20 flex items-center justify-center">
-            <Utensils className="h-5 w-5" />
-          </div>
-          <div>
-            <h1 className="text-xl font-bold tracking-tight">Twiggy Genie</h1>
-            <p className="text-orange-100 text-xs">Safe AI food ordering across 6 Indian cities</p>
-          </div>
+        <div className="bg-brand-600 px-6 py-5 text-white">
+          <BrandMark size="lg" tone="dark" />
+          <p className="text-brand-100 text-xs mt-1.5">Safe AI food ordering across 6 Indian cities</p>
         </div>
 
         <div className="p-6">

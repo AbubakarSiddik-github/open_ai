@@ -1,6 +1,5 @@
 import {
   AlertTriangle,
-  Bot,
   CheckCircle2,
   Menu,
   MessageSquarePlus,
@@ -9,11 +8,11 @@ import {
   Send,
   ShieldCheck,
   ShoppingBag,
-  Sparkles,
   User,
   Volume2,
   VolumeX,
 } from 'lucide-react';
+import { BrandMark } from './ui';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useVoice } from './hooks/useVoice';
 import {
@@ -340,12 +339,9 @@ export default function App() {
           >
             <Menu className="h-5 w-5" />
           </button>
-          <div className="h-8 w-8 rounded-lg bg-orange-600 text-white flex items-center justify-center shrink-0">
-            <Sparkles className="h-4 w-4" />
-          </div>
           <div className="min-w-0">
-            <h1 className="font-bold text-sm text-stone-900 leading-tight">Twiggy Genie</h1>
-            <p className="text-[11px] text-stone-500 truncate">
+            <BrandMark size="md" />
+            <p className="text-[11px] text-muted truncate mt-0.5">
               {user.city} • <span className="capitalize">{user.diet}</span>
               {user.allergens.length > 0 ? ` • No ${user.allergens.join(', ')}` : ''} • ₹
               {user.defaultBudget} budget
@@ -411,8 +407,8 @@ export default function App() {
           <div className="flex-1 overflow-y-auto px-4 py-5 space-y-4">
             {messages.length === 0 ? (
               <div className="max-w-xl mx-auto pt-10 text-center space-y-5">
-                <div className="h-12 w-12 rounded-2xl bg-orange-100 text-orange-600 flex items-center justify-center mx-auto">
-                  <Bot className="h-6 w-6" />
+                <div className="flex justify-center">
+                  <BrandMark size="lg" iconOnly />
                 </div>
                 <div>
                   <h2 className="text-xl font-bold text-stone-900">
@@ -443,8 +439,8 @@ export default function App() {
                     className={`flex gap-3 ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}
                   >
                     {msg.role === 'assistant' && (
-                      <div className="h-7 w-7 rounded-lg bg-orange-600 text-white flex items-center justify-center shrink-0 mt-0.5">
-                        <Bot className="h-4 w-4" />
+                      <div className="shrink-0 mt-0.5">
+                        <BrandMark size="sm" iconOnly />
                       </div>
                     )}
                     <div
