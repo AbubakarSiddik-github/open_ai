@@ -1,11 +1,11 @@
 import {
-  AlertTriangle,
   Check,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
   Code2,
   Copy,
+  Info,
   ShieldAlert,
 } from 'lucide-react';
 import { useState } from 'react';
@@ -50,19 +50,20 @@ export function isKnownErrorCode(code?: string): boolean {
   return Boolean(code && Object.prototype.hasOwnProperty.call(GUARDRAIL_LABELS, code));
 }
 
+const SAFETY_BLOCK_CODES = new Set([
+  'ALLERGEN_CONFLICT',
+  'ALLERGEN_DATA_UNKNOWN',
+  'DIET_CONFLICT',
+  'RESTAURANT_CLOSED',
+  'HIGH_VALUE_NOT_CONFIRMED',
+  'DUPLICATE_FAILED_CALL',
+]);
+
 export function isBlockedStep(trace: ToolTraceEntry): boolean {
-  return Boolean(
-    trace.blockedByGate ||
-      (trace.errorCode &&
-        [
-          'ALLERGEN_CONFLICT',
-          'DIET_CONFLICT',
-          'RESTAURANT_CLOSED',
-          'HIGH_VALUE_NOT_CONFIRMED',
-          'DIFFERENT_RESTAURANT',
-          'DUPLICATE_FAILED_CALL',
-        ].includes(trace.errorCode))
-  );
+  if (trace.errorCode) {
+    return SAFETY_BLOCK_CODES.has(trace.errorCode);
+  }
+  return Boolean(trace.blockedByGate);
 }
 
 function getActiveStepLabel(toolName: string): string {
@@ -214,7 +215,8 @@ export function ToolTrace({ traces, activeTool }: ToolTraceProps) {
 
   if (traces.length === 0 && !activeTool) return null;
 
-  const hasErrorOrBlock = traces.some((t) => t.isError || t.blockedByGate);
+  const hasSafetyBlock = traces.some((t) => isBlockedStep(t));
+  const hasNonSafetyError = traces.some((t) => t.isError && !isBlockedStep(t));
 
   return (
     <div className="mb-3 min-w-0 max-w-full">
@@ -242,9 +244,11 @@ export function ToolTrace({ traces, activeTool }: ToolTraceProps) {
               onClick={() => setOpen((o) => !o)}
               aria-expanded={open}
               className={`min-h-[44px] sm:min-h-[32px] inline-flex items-center gap-1.5 rounded-pill px-3 py-1 text-xs font-semibold border transition shrink-0 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-700 ${
-                hasErrorOrBlock
+                hasSafetyBlock
                   ? 'bg-red-50 text-danger-text border-red-200 hover:bg-red-100/70'
-                  : 'bg-surface text-ink border-border hover:bg-canvas'
+                  : hasNonSafetyError
+                    ? 'bg-warning-bg text-amber-800 border-amber-300 hover:bg-amber-200/70'
+                    : 'bg-surface text-ink border-border hover:bg-canvas'
               }`}
             >
               {open ? (
@@ -256,7 +260,8 @@ export function ToolTrace({ traces, activeTool }: ToolTraceProps) {
             </button>
 
             {traces.map((t) => {
-              const blocked = t.isError || t.blockedByGate;
+              const safetyBlocked = isBlockedStep(t);
+              const nonSafetyErr = t.isError && !safetyBlocked;
               const unknownCode = t.isError && Boolean(t.errorCode) && !isKnownErrorCode(t.errorCode);
               const chipLabel = getStepChipLabel(t);
               return (
@@ -266,13 +271,17 @@ export function ToolTrace({ traces, activeTool }: ToolTraceProps) {
                   onClick={() => setOpen(true)}
                   title={unknownCode ? t.errorCode : undefined}
                   className={`min-h-[44px] sm:min-h-[30px] max-w-full inline-flex items-center gap-1.5 rounded-pill px-2.5 py-1 text-xs font-medium border transition shrink-0 ${
-                    blocked
+                    safetyBlocked
                       ? 'bg-red-50 border-red-200 text-danger-text'
-                      : 'bg-canvas border-border text-muted hover:text-ink'
+                      : nonSafetyErr
+                        ? 'bg-warning-bg border-amber-300 text-amber-800'
+                        : 'bg-canvas border-border text-muted hover:text-ink'
                   }`}
                 >
-                  {blocked ? (
+                  {safetyBlocked ? (
                     <ShieldAlert className="h-3 w-3 shrink-0" aria-hidden="true" />
+                  ) : nonSafetyErr ? (
+                    <Info className="h-3 w-3 shrink-0" aria-hidden="true" />
                   ) : (
                     <CheckCircle2 className="h-3 w-3 text-success-fill shrink-0" aria-hidden="true" />
                   )}
@@ -307,16 +316,18 @@ export function ToolTrace({ traces, activeTool }: ToolTraceProps) {
                       {/* Status icon */}
                       <span
                         className={`relative z-10 h-6 w-6 rounded-full inline-flex items-center justify-center shrink-0 mt-0.5 ${
-                          isErr
+                          blocked
                             ? 'bg-red-50 text-danger border border-red-200'
-                            : 'bg-emerald-50 text-success-fill border border-emerald-200'
+                            : t.isError
+                              ? 'bg-warning-bg text-amber-800 border border-amber-300'
+                              : 'bg-emerald-50 text-success-fill border border-emerald-200'
                         }`}
                         aria-hidden="true"
                       >
                         {blocked ? (
                           <ShieldAlert className="h-3.5 w-3.5" />
                         ) : t.isError ? (
-                          <AlertTriangle className="h-3.5 w-3.5" />
+                          <Info className="h-3.5 w-3.5" />
                         ) : (
                           <CheckCircle2 className="h-3.5 w-3.5" />
                         )}
@@ -338,13 +349,23 @@ export function ToolTrace({ traces, activeTool }: ToolTraceProps) {
                         </div>
 
                         {isErr ? (
-                          <div className="rounded-input bg-red-50 border border-red-200 px-3 py-2 text-xs text-danger-text space-y-1 break-words [overflow-wrap:anywhere]">
+                          <div
+                            className={`rounded-input border px-3 py-2 text-xs space-y-1 break-words [overflow-wrap:anywhere] ${
+                              blocked
+                                ? 'bg-red-50 border-red-200 text-danger-text'
+                                : 'bg-warning-bg border-amber-300 text-amber-800'
+                            }`}
+                          >
                             {guardrailLabel && (
                               <p
                                 className="font-bold flex items-center gap-1.5 min-w-0"
                                 title={!isKnownErrorCode(t.errorCode) ? t.errorCode : undefined}
                               >
-                                <ShieldAlert className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                                {blocked ? (
+                                  <ShieldAlert className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                                ) : (
+                                  <Info className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                                )}
                                 <span className={!isKnownErrorCode(t.errorCode) ? 'truncate max-w-[200px]' : ''}>
                                   {guardrailLabel}
                                 </span>
