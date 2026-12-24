@@ -18,16 +18,36 @@ interface ToolTraceProps {
 
 const GUARDRAIL_LABELS: Record<string, string> = {
   ALLERGEN_CONFLICT: 'Allergen blocked',
+  ALLERGEN_DATA_UNKNOWN: 'Allergen data missing',
   DIET_CONFLICT: 'Diet rule blocked',
   RESTAURANT_CLOSED: 'Restaurant closed',
   HIGH_VALUE_NOT_CONFIRMED: 'Large order needs confirmation',
+  HIGH_VALUE_SECOND_CONFIRMATION_REQUIRED: 'Second confirmation required',
   DIFFERENT_RESTAURANT: 'Different restaurant in cart',
   DUPLICATE_FAILED_CALL: 'Repeat blocked',
+  EMPTY_CART: 'Cart is empty',
+  CONFIRMATION_REQUIRED: 'Preview required first',
+  CONFIRMATION_INVALID: 'Invalid confirmation',
+  CONFIRMATION_EXPIRED: 'Confirmation expired',
+  CONFIRMATION_USED: 'Confirmation already used',
+  CART_CHANGED: 'Cart changed',
+  CART_CHANGED_SINCE_PREVIEW: 'Cart changed since preview',
+  PREVIEW_REQUIRED: 'Preview required first',
+  USER_CONFIRMATION_REQUIRED: 'Needs your confirmation',
+  DISH_RESTAURANT_MISMATCH: 'Dish not on this menu',
+  NOT_FOUND: 'Item not found',
+  CANNOT_CANCEL: 'Cannot cancel order',
+  INVALID_INPUT: 'Invalid input',
+  INTERNAL_ERROR: 'Something went wrong',
 };
 
 export function getGuardrailLabel(code?: string): string | null {
   if (!code) return null;
   return GUARDRAIL_LABELS[code] ?? code;
+}
+
+export function isKnownErrorCode(code?: string): boolean {
+  return Boolean(code && Object.prototype.hasOwnProperty.call(GUARDRAIL_LABELS, code));
 }
 
 export function isBlockedStep(trace: ToolTraceEntry): boolean {
@@ -216,7 +236,7 @@ export function ToolTrace({ traces, activeTool }: ToolTraceProps) {
       {/* Collapsed one-line summary row — only rendered once at least 1 step finished */}
       {traces.length > 0 && (
         <div className="space-y-2 min-w-0 max-w-full">
-          <div className="flex items-center gap-2 flex-nowrap overflow-x-auto no-scrollbar max-w-full pb-0.5">
+          <div className="flex items-center gap-2 flex-wrap max-w-full pb-0.5">
             <button
               type="button"
               onClick={() => setOpen((o) => !o)}
@@ -237,12 +257,15 @@ export function ToolTrace({ traces, activeTool }: ToolTraceProps) {
 
             {traces.map((t) => {
               const blocked = t.isError || t.blockedByGate;
+              const unknownCode = t.isError && Boolean(t.errorCode) && !isKnownErrorCode(t.errorCode);
+              const chipLabel = getStepChipLabel(t);
               return (
                 <button
                   key={t.id}
                   type="button"
                   onClick={() => setOpen(true)}
-                  className={`min-h-[36px] sm:min-h-[30px] inline-flex items-center gap-1.5 rounded-pill px-2.5 py-1 text-xs font-medium border transition shrink-0 whitespace-nowrap ${
+                  title={unknownCode ? t.errorCode : undefined}
+                  className={`min-h-[44px] sm:min-h-[30px] max-w-full inline-flex items-center gap-1.5 rounded-pill px-2.5 py-1 text-xs font-medium border transition shrink-0 ${
                     blocked
                       ? 'bg-red-50 border-red-200 text-danger-text'
                       : 'bg-canvas border-border text-muted hover:text-ink'
@@ -253,7 +276,9 @@ export function ToolTrace({ traces, activeTool }: ToolTraceProps) {
                   ) : (
                     <CheckCircle2 className="h-3 w-3 text-success-fill shrink-0" aria-hidden="true" />
                   )}
-                  <span>{getStepChipLabel(t)}</span>
+                  <span className={unknownCode ? 'truncate max-w-[160px]' : 'whitespace-nowrap'}>
+                    {chipLabel}
+                  </span>
                 </button>
               );
             })}
@@ -315,9 +340,14 @@ export function ToolTrace({ traces, activeTool }: ToolTraceProps) {
                         {isErr ? (
                           <div className="rounded-input bg-red-50 border border-red-200 px-3 py-2 text-xs text-danger-text space-y-1 break-words [overflow-wrap:anywhere]">
                             {guardrailLabel && (
-                              <p className="font-bold flex items-center gap-1.5">
+                              <p
+                                className="font-bold flex items-center gap-1.5 min-w-0"
+                                title={!isKnownErrorCode(t.errorCode) ? t.errorCode : undefined}
+                              >
                                 <ShieldAlert className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                                <span>{guardrailLabel}</span>
+                                <span className={!isKnownErrorCode(t.errorCode) ? 'truncate max-w-[200px]' : ''}>
+                                  {guardrailLabel}
+                                </span>
                               </p>
                             )}
                             <p className="leading-snug">{t.summary}</p>
