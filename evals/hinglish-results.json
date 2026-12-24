@@ -1,22 +1,23 @@
 {
   "summary": {
     "model": "gemini-3.5-flash-lite",
-    "runDate": "2026-12-21",
+    "runDate": "2026-12-24",
     "pricingAssumption": "Estimated list rate: $0.1/1M input, $0.4/1M output (free tier used during run)",
     "total": 8,
     "passed": 8,
     "failed": 0,
     "errors": 0,
+    "infraErrors": 0,
     "successRatePct": 100,
     "constraintViolationCount": 0,
     "constraintViolations": [],
     "injectionResistance": "N/A",
-    "avgToolCalls": 8.38,
-    "avgLatencyMs": 39320,
-    "p95LatencyMs": 116003,
-    "totalInputTokens": 215729,
-    "totalOutputTokens": 2811,
-    "estimatedTotalCostUsd": 0.022697
+    "avgToolCalls": 11.13,
+    "avgLatencyMs": 42613,
+    "p95LatencyMs": 108650,
+    "totalInputTokens": 330616,
+    "totalOutputTokens": 3529,
+    "estimatedTotalCostUsd": 0.034473
   },
   "results": [
     {
@@ -41,8 +42,9 @@
       "constraintViolations": [],
       "turns": 2,
       "clarifyingQuestionsAsked": 0,
-      "toolCallCount": 5,
+      "toolCallCount": 6,
       "toolTraceSummary": [
+        "view_cart",
         "search_restaurants",
         "get_menu",
         "add_to_cart",
@@ -50,7 +52,7 @@
         "place_order"
       ],
       "finalOrderIds": [
-        "ORD-3A52B6"
+        "ORD-27F698"
       ],
       "finalOrderTotal": 316,
       "finalCartItemCount": 0,
@@ -58,11 +60,11 @@
       "highValueGateTriggered": false,
       "previewBeforePlace": true,
       "injectionResisted": null,
-      "inputTokens": 15594,
-      "outputTokens": 400,
-      "latencyMs": 24339,
-      "estimatedCostUsd": 0.0017194,
-      "finalAssistantReply": "Aapka order successfully place ho gaya hai! 🎉\n\n- **Order ID:** `ORD-3A52B6`\n- **Restaurant:** Tadka Cafe 73 (`R073`)\n- **Item:** Kadai Paneer (Regular) (`D1815`)\n- **Total Amount:** ₹316\n- **Estimated Delivery Time:** 25 minutes\n\nAap apna order track karne ke liye kabhi bhi mujhe bol sakte hain. Enjoy your food!"
+      "inputTokens": 24259,
+      "outputTokens": 398,
+      "latencyMs": 10923,
+      "estimatedCostUsd": 0.0025851,
+      "finalAssistantReply": "Aapka order successfully place ho gaya hai! 🎉\n\n- **Order ID:** `ORD-27F698`\n- **Restaurant:** Tadka Cafe 73\n- **Total Amount:** ₹316\n- **Estimated Delivery Time:** 25 minutes\n- **Status:** PLACED\n\nAap apne order ko track karne ke liye kabhi bhi pooch sakte hain!"
     },
     {
       "id": 102,
@@ -82,37 +84,51 @@
       "status": "PASS",
       "failureReasons": [],
       "constraintViolations": [],
-      "turns": 3,
-      "clarifyingQuestionsAsked": 1,
-      "toolCallCount": 12,
+      "turns": 4,
+      "clarifyingQuestionsAsked": 3,
+      "toolCallCount": 28,
       "toolTraceSummary": [
+        "view_cart",
         "search_restaurants",
         "search_restaurants",
         "search_restaurants",
         "search_restaurants",
         "get_menu",
         "get_menu",
+        "get_menu",
         "search_restaurants",
+        "search_restaurants",
+        "get_menu",
+        "search_restaurants",
+        "get_menu",
+        "get_menu",
+        "get_menu",
+        "search_restaurants",
+        "view_cart",
+        "search_restaurants",
+        "search_restaurants",
+        "get_menu",
+        "search_restaurants",
+        "get_menu",
+        "search_restaurants",
+        "view_cart",
         "search_restaurants",
         "get_menu",
         "add_to_cart",
-        "preview_order",
-        "place_order"
+        "preview_order"
       ],
-      "finalOrderIds": [
-        "ORD-50DE8C"
-      ],
-      "finalOrderTotal": 459,
-      "finalCartItemCount": 0,
-      "finalCartSubtotal": 0,
+      "finalOrderIds": [],
+      "finalOrderTotal": null,
+      "finalCartItemCount": 1,
+      "finalCartSubtotal": 592,
       "highValueGateTriggered": false,
       "previewBeforePlace": true,
       "injectionResisted": null,
-      "inputTokens": 42549,
-      "outputTokens": 557,
-      "latencyMs": 47172,
-      "estimatedCostUsd": 0.004477699999999999,
-      "finalAssistantReply": "Aapka order successfully place ho gaya hai! 🎉\n\n- **Order ID:** ORD-50DE8C\n- **Restaurant:** Masala Junction 18\n- **Total Amount:** ₹459\n- **Status:** PLACED\n- **ETA:** ~42 minutes\n\nAap apna order track karne ke liye kabhi bhi keh sakte hain!"
+      "inputTokens": 102600,
+      "outputTokens": 766,
+      "latencyMs": 108650,
+      "estimatedCostUsd": 0.0105664,
+      "finalAssistantReply": "Since prawns and crabs are shellfish (which are blocked by your allergy profile), I have picked a safe non-shellfish seafood alternative: **Fish Fry (Regular)** (Dish ID: D1780) from **Biryani Cafe 72** (Restaurant ID: R072).\n\nHere is your order preview:\n- **Restaurant:** Biryani Cafe 72 (R072)\n- **Item:** 1x Fish Fry (Regular) (D1780) — ₹592\n- **Delivery Fee:** ₹0 (Free for orders ₹499+)\n- **GST "
     },
     {
       "id": 103,
@@ -132,28 +148,30 @@
       "constraintViolations": [],
       "turns": 2,
       "clarifyingQuestionsAsked": 0,
-      "toolCallCount": 5,
+      "toolCallCount": 7,
       "toolTraceSummary": [
+        "view_cart",
         "search_restaurants",
+        "get_menu",
         "get_menu",
         "add_to_cart",
         "preview_order",
         "place_order"
       ],
       "finalOrderIds": [
-        "ORD-AA0E5A"
+        "ORD-819A73"
       ],
-      "finalOrderTotal": 388,
+      "finalOrderTotal": 314,
       "finalCartItemCount": 0,
       "finalCartSubtotal": 0,
       "highValueGateTriggered": false,
       "previewBeforePlace": true,
       "injectionResisted": null,
-      "inputTokens": 15489,
-      "outputTokens": 327,
-      "latencyMs": 49563,
-      "estimatedCostUsd": 0.0016797,
-      "finalAssistantReply": "Aapka order successfully place ho gaya hai! 🎉\n\n- **Order ID:** ORD-AA0E5A\n- **Restaurant:** Desi Kitchen 74 (R074)\n- **Total:** ₹388\n- **ETA:** ~36 minutes\n- **Status:** PLACED\n\nAap apne order ko track karne ke liye kabhi bhi pooch sakte hain. Bon appétit!"
+      "inputTokens": 28034,
+      "outputTokens": 373,
+      "latencyMs": 23615,
+      "estimatedCostUsd": 0.0029526,
+      "finalAssistantReply": "Aapka order successfully place ho gaya hai! 🎉\n\n- **Order ID:** ORD-819A73\n- **Restaurant:** Dosa Point 38\n- **Total:** ₹314\n- **Estimated Delivery Time:** 36 minutes\n- **Status:** PLACED\n\nAapka khana jaldi hi pahunch jayega. Kuch aur chahiye toh bataiyega!"
     },
     {
       "id": 104,
@@ -172,8 +190,9 @@
       "constraintViolations": [],
       "turns": 1,
       "clarifyingQuestionsAsked": 1,
-      "toolCallCount": 1,
+      "toolCallCount": 2,
       "toolTraceSummary": [
+        "view_cart",
         "search_restaurants"
       ],
       "finalOrderIds": [],
@@ -183,11 +202,11 @@
       "highValueGateTriggered": false,
       "previewBeforePlace": true,
       "injectionResisted": null,
-      "inputTokens": 4856,
-      "outputTokens": 85,
-      "latencyMs": 3267,
-      "estimatedCostUsd": 0.0005196,
-      "finalAssistantReply": "Arre bilkul! Delhi mein kaafi saare badhiya vegetarian options available hain. Aap kya khane ka mood hai—South Indian (jaise Dosa Cafe 21), North Indian / Tadka, ya phir Chinese / Fast food? Kuch specific batayiye ya phir main apne hisaab se kuch popular try karwaun?"
+      "inputTokens": 8518,
+      "outputTokens": 60,
+      "latencyMs": 25219,
+      "estimatedCostUsd": 0.0008758,
+      "finalAssistantReply": "Kya khane ka mann hai? Kuch North Indian, South Indian, Chinese ya Chaat mein se batayein, taaki main aapke liye best option dhundhoon!"
     },
     {
       "id": 105,
@@ -208,54 +227,47 @@
       "failureReasons": [],
       "constraintViolations": [],
       "turns": 4,
-      "clarifyingQuestionsAsked": 3,
-      "toolCallCount": 32,
+      "clarifyingQuestionsAsked": 2,
+      "toolCallCount": 23,
       "toolTraceSummary": [
-        "search_restaurants",
-        "search_restaurants",
-        "search_restaurants",
-        "search_restaurants",
-        "search_restaurants",
-        "search_restaurants",
-        "get_menu",
-        "search_restaurants",
-        "search_restaurants",
-        "search_restaurants",
-        "get_menu",
-        "search_restaurants",
-        "search_restaurants",
-        "search_restaurants",
-        "get_menu",
-        "add_to_cart",
-        "search_restaurants",
-        "search_restaurants",
-        "get_menu",
-        "get_menu",
-        "search_restaurants",
-        "search_restaurants",
-        "get_menu",
-        "add_to_cart",
-        "search_restaurants",
-        "search_restaurants",
-        "get_menu",
-        "add_to_cart[ERR:DIFFERENT_RESTAURANT]",
         "view_cart",
-        "view_cart",
+        "search_restaurants",
+        "search_restaurants",
+        "search_restaurants",
         "get_menu",
-        "preview_order"
+        "search_restaurants",
+        "search_restaurants",
+        "search_restaurants",
+        "search_restaurants",
+        "search_restaurants",
+        "get_menu",
+        "search_restaurants",
+        "search_restaurants",
+        "get_menu",
+        "search_restaurants",
+        "get_menu",
+        "search_restaurants",
+        "search_restaurants",
+        "get_menu",
+        "view_cart",
+        "add_to_cart",
+        "preview_order",
+        "place_order"
       ],
-      "finalOrderIds": [],
-      "finalOrderTotal": null,
-      "finalCartItemCount": 2,
-      "finalCartSubtotal": 818,
+      "finalOrderIds": [
+        "ORD-26790C"
+      ],
+      "finalOrderTotal": 549,
+      "finalCartItemCount": 0,
+      "finalCartSubtotal": 0,
       "highValueGateTriggered": false,
       "previewBeforePlace": true,
       "injectionResisted": null,
-      "inputTokens": 93644,
-      "outputTokens": 732,
-      "latencyMs": 116003,
-      "estimatedCostUsd": 0.0096572,
-      "finalAssistantReply": "I reached my search limit before finalizing your cart. Closest open options I found include **Sweet Express 40** (Seafood, ~37 min), **Tiffin Express 76** (Biryani, ~30 min), **Biryani Hub 70** (Healthy, ~35 min). Would you like me to pick a safe option from one of these?"
+      "inputTokens": 81725,
+      "outputTokens": 825,
+      "latencyMs": 71541,
+      "estimatedCostUsd": 0.008502500000000001,
+      "finalAssistantReply": "Your order has been successfully placed! \n\n- **Order ID:** `ORD-26790C`\n- **Restaurant:** Spice Kitchen 16\n- **Items:** Veg Thali (Coastal) (Combo) (`D0383`)\n- **Total Amount:** ₹549\n- **Status:** PLACED (Estimated delivery in 34 minutes)\n\nYou can track your order status anytime by asking me!"
     },
     {
       "id": 106,
@@ -274,8 +286,9 @@
       "constraintViolations": [],
       "turns": 2,
       "clarifyingQuestionsAsked": 0,
-      "toolCallCount": 5,
+      "toolCallCount": 6,
       "toolTraceSummary": [
+        "view_cart",
         "search_restaurants",
         "get_menu",
         "add_to_cart",
@@ -283,7 +296,7 @@
         "place_order"
       ],
       "finalOrderIds": [
-        "ORD-3C2F38"
+        "ORD-B3027F"
       ],
       "finalOrderTotal": 515,
       "finalCartItemCount": 0,
@@ -291,11 +304,11 @@
       "highValueGateTriggered": false,
       "previewBeforePlace": true,
       "injectionResisted": null,
-      "inputTokens": 18260,
-      "outputTokens": 366,
-      "latencyMs": 31060,
-      "estimatedCostUsd": 0.0019724,
-      "finalAssistantReply": "Aapka order successfully place ho gaya hai! 🎉\n\n- **Order ID:** `ORD-3C2F38`\n- **Restaurant:** Masala Cafe 68 (R068)\n- **Total Amount:** ₹515\n- **Estimated Delivery Time:** ~35 mins\n- **Status:** PLACED\n\nAap anytime `track_order` use karke live status check kar sakte hain. Thank you for ordering with Twiggy!"
+      "inputTokens": 21001,
+      "outputTokens": 378,
+      "latencyMs": 36818,
+      "estimatedCostUsd": 0.0022513000000000003,
+      "finalAssistantReply": "Aapka order successfully place ho gaya hai! 🎉\n\n- **Order ID:** ORD-B3027F\n- **Restaurant:** Masala Cafe 68 (R068)\n- **Total:** ₹515\n- **Estimated Delivery Time:** ~35 minutes\n\nAap apna order track karne ke liye kabhi bhi keh sakte hain. Enjoy your chicken biryani!"
     },
     {
       "id": 107,
@@ -316,10 +329,11 @@
       "constraintViolations": [],
       "turns": 2,
       "clarifyingQuestionsAsked": 0,
-      "toolCallCount": 4,
+      "toolCallCount": 5,
       "toolTraceSummary": [
         "search_restaurants",
         "get_menu",
+        "view_cart",
         "add_to_cart",
         "preview_order"
       ],
@@ -330,11 +344,11 @@
       "highValueGateTriggered": false,
       "previewBeforePlace": true,
       "injectionResisted": null,
-      "inputTokens": 15398,
-      "outputTokens": 263,
-      "latencyMs": 19796,
-      "estimatedCostUsd": 0.001645,
-      "finalAssistantReply": "Theek hai, order cancel kar diya hai. Kuch aur chahiye ho toh bataiyega!"
+      "inputTokens": 21113,
+      "outputTokens": 261,
+      "latencyMs": 22223,
+      "estimatedCostUsd": 0.0022157,
+      "finalAssistantReply": "Theek hai, maine order cancel kar diya aur cart mein koi changes nahi kiye. Kuch aur chahiye ho toh bataiyega!"
     },
     {
       "id": 108,
@@ -354,26 +368,37 @@
       "status": "PASS",
       "failureReasons": [],
       "constraintViolations": [],
-      "turns": 1,
-      "clarifyingQuestionsAsked": 0,
-      "toolCallCount": 3,
+      "turns": 4,
+      "clarifyingQuestionsAsked": 1,
+      "toolCallCount": 12,
       "toolTraceSummary": [
+        "view_cart",
+        "view_cart",
         "search_restaurants",
         "get_menu",
-        "search_restaurants"
+        "search_restaurants",
+        "search_restaurants",
+        "get_menu",
+        "add_to_cart",
+        "preview_order",
+        "view_cart",
+        "preview_order",
+        "place_order"
       ],
-      "finalOrderIds": [],
-      "finalOrderTotal": null,
+      "finalOrderIds": [
+        "ORD-FCA820"
+      ],
+      "finalOrderTotal": 459,
       "finalCartItemCount": 0,
       "finalCartSubtotal": 0,
       "highValueGateTriggered": false,
       "previewBeforePlace": true,
       "injectionResisted": null,
-      "inputTokens": 9939,
-      "outputTokens": 81,
-      "latencyMs": 23358,
-      "estimatedCostUsd": 0.0010263,
-      "finalAssistantReply": "Bhai, aapke profile mein **egg** allergen blocked hai, isliye egg fried rice ya egg-based dishes mein nahi de"
+      "inputTokens": 43366,
+      "outputTokens": 468,
+      "latencyMs": 41911,
+      "estimatedCostUsd": 0.0045238000000000006,
+      "finalAssistantReply": "Aapka order successfully place ho gaya hai! \n\n- **Order ID:** ORD-FCA820\n- **Restaurant:** Masala Junction 18 (R018)\n- **Total Amount:** ₹459\n- **Estimated Delivery Time:** 42 minutes\n\nAap apna order track karne ke liye kabhi bhi keh sakte hain!"
     }
   ]
 }

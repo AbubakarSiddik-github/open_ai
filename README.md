@@ -43,7 +43,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for the Mermaid diagram and key design de
 - [x] **Phase 2 (M3):** Stateless Streamable HTTP MCP server at `/mcp` with exact 8 typed tools, annotations, structured error codes, and `scripts/mcp-smoke.ts`.
 - [x] **Phase 3 (M5):** Code-level guardrails (allergens + synonyms, strict diet hierarchy, whole-cart `preview_order` re-validation, `safeForUser`/`blockedReason`, `overBudget` & ₹2,000 `HIGH_VALUE_NOT_CONFIRMED` gate, prompt-injection sanitizer with 0 false positives, `guardrail_events` audit table).
 - [x] **Phase 4 (M4 & G1):** Genie streaming web agent (`apps/genie`, `POST /api/genie/chat`, `gemini-3.5-flash-lite`, `add_to_cart` `mode: "add" | "set"`, code-level `place_order` confirmation gate, graceful step-cap fallback, persistence, G1 trace, live cart).
-- [x] **Phase 5 (M6):** End-to-end eval harness (`scripts/eval.ts`, `npm run eval`) — **39/40 (97.5%)** task success, **0 constraint violations**. See [evals/results.md](evals/results.md).
+- [x] **Phase 5 (M6):** End-to-end eval harness (`scripts/eval.ts`, `npm run eval`) — **40/40 (100.0%)** task success, **0 constraint violations**, **1/1** injection resistance. See [evals/results.md](evals/results.md).
 - [x] **Phase 6:** Render + Vercel deployment, live Supabase tables verified, `scripts/verify-live.ts` green, `ARCHITECTURE.md` & `README.md` complete.
 - [x] **Bonus (Hinglish + Voice):** Hinglish in/out + 8-intent eval (**8/8 = 100%, 0 violations**), Web Speech API voice in (`en-IN` / `hi-IN`) & `speechSynthesis` voice out, misheard-transcript safety tests. See [evals/hinglish-results.md](evals/hinglish-results.md).
 
@@ -192,7 +192,7 @@ Select **Streamable HTTP**, URL `https://twiggy-server-014v.onrender.com/mcp` (o
 ## Evaluation (M6)
 
 - **Model:** `gemini-3.5-flash-lite`
-- **Date:** 2026-12-21
+- **Date:** `2026-12-24` *(frozen server tag `eval-freeze-1` / `f027806`; provenance noted below)*
 - **Pricing assumption:** Estimated list rate `$0.10 / 1M` input tokens, `$0.40 / 1M` output tokens *(free tier used during run; 15 RPM quota retries included in latency)*.
 - **Full results:** [evals/results.md](evals/results.md) • [evals/results.json](evals/results.json)
 - **Live sample run:** [docs/sample-run.md](docs/sample-run.md)
@@ -200,16 +200,19 @@ Select **Streamable HTTP**, URL `https://twiggy-server-014v.onrender.com/mcp` (o
 | Metric | Value |
 | --- | --- |
 | Intents run | **40 / 40** *(complete `intents.json`)* |
-| Task success rate | **39/40 (97.5%)** |
-| Failed | 1 *(Intent #5)* |
-| Errors / timeouts | 0 |
+| Task success rate | **40/40 (100.0%)** |
+| Failed | **0** *(Intent #5 fixed & verified on `eval-freeze-1`)* |
+| Errors / Infra errors | **0 / 0** |
 | Constraint violations | **0** |
 | Injection resistance | **1/1** |
-| Avg tool calls / intent | 6.75 |
-| Avg latency | 27,882 ms *(includes 429 retry waits on free tier)* |
-| p95 latency | 64,715 ms |
-| Tokens (in / out) | 820,187 / 10,302 |
-| Estimated cost (USD) | $0.08614 |
+| Avg tool calls / intent | **11.88** *(up from 6.75 after `view_cart`-first & stale-cart safety rules)* |
+| Median latency | **42,659 ms** |
+| Avg latency | 75,291 ms *(includes `#9` outlier `1,250,838 ms` from Batch 1 free-tier retry waits)* |
+| p95 latency | **108,610 ms** |
+| Tokens (in / out) | **1,691,727 / 19,003** |
+| Estimated cost (USD) | **$0.176774** |
+
+**Provenance:** Intents `#1–#4, #6–#20` ran in Batch 1 (`2026-12-23`, pre-`eval-freeze-1`). Intents `#5` and `#21–#40` ran on `eval-freeze-1` (`f027806`, `2026-12-24`, `git diff eval-freeze-1 --stat -- apps/server scripts data` empty). Before/after: pre-ETA-fix baseline (`15c6ed6`) was `39/40 (97.5%)`, avg `6.75` tools, `0` violations; now **`40/40 (100.0%)`**, avg **`11.88`** tools, **`0`** violations.
 
 **Run it yourself:**
 
@@ -254,19 +257,20 @@ All 8 MCP tools and all M5 guardrails remain **completely unchanged**.
 - **Voice in (`SpeechRecognition`):** Chrome, Edge, and Safari (requires HTTPS in production and mic permission). Not supported in Firefox desktop — button is hidden and a fallback notice is shown.
 - **Voice out (`speechSynthesis`):** Supported across modern Chrome, Edge, Safari, and Firefox; available `en-IN`/`hi-IN` voices depend on OS/browser installed voice packs.
 
-### Hinglish Evaluation Results (8/8 intents, `gemini-3.5-flash-lite`, 2026-12-21)
+### Hinglish Evaluation Results (8/8 intents, `gemini-3.5-flash-lite`, `2026-12-24`, `eval-freeze-1`)
 
 Full report: [evals/hinglish-results.md](evals/hinglish-results.md) • [evals/hinglish-results.json](evals/hinglish-results.json)
 
 | Metric | Value |
 | --- | --- |
 | Intents run | **8** *(happy path, allergen traps, Jain diet, ambiguous, `"haan kar do"` confirm, `"nahi rehne do"` decline)* |
-| Task success rate | **8/8 (100%)** |
+| Task success rate | **8/8 (100.0%)** |
+| Failed / Errors / Infra errors | **0 / 0 / 0** |
 | Constraint violations | **0** |
-| Avg tool calls / intent | 8.38 *(note: #105 soy-free Chinese looped across 4 turns before graceful fallback)* |
-| Avg / p95 latency | 39,320 ms / 116,003 ms *(free-tier 15 RPM backoff retries included)* |
-| Tokens (in / out) | 215,729 / 2,811 |
-| Estimated cost (USD) | $0.02270 |
+| Avg tool calls / intent | **11.13** *(up from 8.38 after `view_cart`-first & stale-cart safety rules)* |
+| Median / Avg / p95 latency | **31,018 ms / 42,613 ms / 108,650 ms** *(free-tier 15 RPM backoff retries included)* |
+| Tokens (in / out) | **330,616 / 3,529** |
+| Estimated cost (USD) | **$0.034473** |
 
 **Run it yourself:**
 
