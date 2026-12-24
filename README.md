@@ -313,3 +313,26 @@ ALL LIVE VERIFICATION CHECKS PASSED!
 
 - **`allergens: []` (empty array):** deliberately treated as **safe** (dataset convention: 875/3,000 dishes explicitly declare zero listed allergens; 2,125 populate allergens; 0 are missing/null).
 - **`allergens: null | undefined` (missing/corrupt metadata):** deliberately treated as **unknown** — fails closed with `ALLERGEN_DATA_UNKNOWN` (`safeForUser: false`) whenever the user has any allergen restriction configured. Allowed for users with no allergen restrictions.
+
+---
+
+## Known limitations
+
+- **MCP schema portability (0 errors, 8 warnings — all `outputSchema` only):** `npx @modelcontextprotocol/inspector --cli --strict` reports `0 errors, 8 warnings across 4 tools`, all caused by nullable fields published as JSON Schema `type` arrays (e.g., `["string","null"]`). This is valid JSON Schema, **no `inputSchema` is affected**, and all 8 tools list and call correctly both with the official `@modelcontextprotocol/sdk` client and through the Vercel AI SDK to Gemini. A strict single-type dialect (such as the OpenAPI 3.0 subset) might reject these nullable fields; fixing them would be a published-schema-only change to `anyOf` branches, deliberately **not** applied so the evaluated server code stays frozen at the `eval-freeze-1` tag (`f027806`).
+
+  | Tool | `outputSchema` path | Published `type` |
+  | --- | --- | --- |
+  | `search_restaurants` | `outputSchema.properties.restaurants.items.properties.minDishPrice` | `["number","null"]` |
+  | `search_restaurants` | `outputSchema.properties.restaurants.items.properties.blockedReason` | `["string","null"]` |
+  | `get_menu` | `outputSchema.properties.restaurant.properties.blockedReason` | `["string","null"]` |
+  | `get_menu` | `outputSchema.properties.dishes.items.properties.blockedReason` | `["string","null"]` |
+  | `add_to_cart` | `outputSchema.properties.cartId` | `["string","null"]` |
+  | `add_to_cart` | `outputSchema.properties.etaMinutes` | `["number","null"]` |
+  | `view_cart` | `outputSchema.properties.cartId` | `["string","null"]` |
+  | `view_cart` | `outputSchema.properties.etaMinutes` | `["number","null"]` |
+
+- **Other schema notes:** `get_menu.spice` accepts either a `0–5` integer or `"mild"` / `"medium"` / `"spicy"` (`anyOf`), and `add_to_cart` defines defaults on optional fields (`mode: "add"`, `replaceCart: false`).
+- **`replaceCart: true` semantics:** Passing `replaceCart: true` to `add_to_cart` clears the existing cart before adding the new item; the agent prompt allows it only after the user agrees to switch restaurants, and all allergen, diet, and closed-restaurant guardrails still run on the new item.
+- **Gemini quota & eval timing:** Free-tier Gemini limits (**15 requests/minute**, **500 requests/day** per project) triggered backoff waits that inflated evaluation latencies; production uses a separate billed key.
+- **Higher tool-call count:** Average tool calls per task rose to about **11** (up from about **6.75**) after adding `view_cart`-first and stale-cart safety rules; this intentionally trades speed for correctness and safety.
+- **Intent #5 history (`adde2d0`):** During evaluation of Intent #5 (a > ₹2,000 order), we discovered a high-value confirmation gate bug where an interrupted turn could leave the `highValueSecondPromptSent` flag set before the second-confirmation prompt was actually delivered. Commit `adde2d0` fixed this by deferring and atomically committing the flag only on completed prompt delivery, binding it to the confirmation ID, cart hash, and separate user message, and adding a DB-based audit check (`highValueAudit.ts`).
