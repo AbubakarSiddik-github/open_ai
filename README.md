@@ -82,6 +82,24 @@ npm run dev:genie
 | `MCP_LOOPBACK_URL` | No | `http://127.0.0.1:$PORT/mcp` | Internal MCP URL used by Genie backend |
 | `VITE_API_URL` | Yes (Vercel) | `http://localhost:3001` | Backend base URL for `apps/genie` |
 
+### Configuration: Gemini keys
+
+Use **two separate Gemini API keys from two separate Google Cloud projects** because Gemini rate limits and daily quotas are enforced **per project**, not per key:
+
+- **Production key (Render only):** Set `GEMINI_API_KEY` only in the Render dashboard environment variables for the live backend. Never copy it into local `.env`, scripts, docs, or chat.
+- **Eval / testing key (local only):** Put a second `GEMINI_API_KEY` from a different Google Cloud project in your local `.env` (gitignored).
+- **Why two projects:** On the free tier (**15 requests/minute** and **500 requests/day** per project), running evals or load tests against the same project as production can exhaust the shared quota and take the live app down.
+- **Evals target local only:** `scripts/eval.ts` (`npm run eval`) boots an ephemeral in-process server on `http://127.0.0.1:<random-port>` for `/api/eval/token` and `/mcp` and calls `runGenieTurn` in-process using your local `.env` key. Never run evals against the Render production URL.
+- **No keys in git:** Only `.env.example` (with placeholders) is tracked. Never commit `.env` or paste real keys/tokens into `docs/`, `evals/`, screenshots, or logs.
+
+**How to rotate a key:**
+1. In Google AI Studio / Google Cloud Console (for the affected project—production or eval), create a new API key.
+2. Update the value in the right place only:
+   - Production key: Render Dashboard → Service → **Environment** → update `GEMINI_API_KEY` → redeploy.
+   - Eval key: update `GEMINI_API_KEY` in your local `.env` (do not commit).
+3. Verify the new key works (smoke test or `scripts/test-model.ts`).
+4. Revoke/delete the old key in Google AI Studio / Google Cloud Console.
+
 ---
 
 ## How to Get a Test Token
