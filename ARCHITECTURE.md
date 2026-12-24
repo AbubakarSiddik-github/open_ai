@@ -28,41 +28,49 @@ flowchart LR
 - Allergens (with synonym normalization and `"nuts"` → `peanut` + `tree_nut` expansion), strict diet compatibility (`jain` / `veg` / `eggetarian` / `nonveg`), closed-restaurant rules, and the ₹2,000 high-value confirmation gate are enforced deterministically in `apps/server/src/guardrails/policy.ts`, `apps/server/src/mcp/hooks.ts`, and `apps/server/src/services/commerceService.ts`.
 - Both REST routes and all MCP clients (Claude Desktop, Cursor, eval harness, Genie) hit the exact same enforcement code. Every blocked action is logged to `guardrail_events` (scoped per user on `GET /api/guardrails/events`).
 - `search_restaurants` and `get_menu` mark `safeForUser` and `blockedReason` per restaurant/dish rather than silently hiding conflicts, so agents can explain why a dish is unavailable and offer safe alternatives.
+- REST cart edits (`POST`/`PATCH`/`DELETE /api/cart*`) clear persisted `pendingPreview` rows across the user's conversations (`clearPendingPreviewsForUser`) so reloads never display stale confirmation cards.
 
 ### 2. Confirmation-ID design (single-use, expiring, cart-hash bound, row-locked)
-- `preview_order` computes the itemized bill (`subtotal`, `deliveryFee`, `taxes`, `totalAmount`), Haversine ETA, and a deterministic SHA-256 `cart_hash` of `{ restaurantId, sorted items }`.
+- `preview_order` computes the itemized bill (`subtotal`, `deliveryFee`, `taxes`, `totalAmount`), unified Haversine ETA (`computeCartEta()`), and a deterministic SHA-256 `cart_hash` of `{ restaurantId, sorted items }`.
 - It persists a row in `confirmations` with a 10-minute TTL (`expires_at`), `used_at = NULL`, and `requires_high_value_confirm = (totalAmount > 2000)`.
 - `place_order` executes inside a Postgres transaction using `SELECT ... FROM confirmations WHERE id = $1 AND user_id = $2 FOR UPDATE`:
   - Rejects missing, invalid, cross-user, expired, or already-used IDs.
   - Re-hashes the live cart and rejects with `CART_CHANGED` if anything changed after preview.
   - Rejects orders over ₹2,000 with `HIGH_VALUE_NOT_CONFIRMED` unless `acknowledgeHighValue: true` is passed.
-  - Re-checks every item in the cart against the user's current diet/allergen profile (catches profile changes made after `add_to_cart`).
+  - Re-checks every item in the cart against the user's current diet/allergen profile.
   - Atomically inserts the order, marks `used_at = now()`, and clears the cart.
 
 ### 3. Code-level `place_order` gate in the Genie agent
-- Even though the MCP server already validates confirmation IDs, the Genie backend wraps `place_order` in `apps/server/src/genie/confirmationGate.ts` so the LLM **cannot** place an order right after calling `preview_order` in the same turn or after a prompt injection.
+- Even though the MCP server validates confirmation IDs, the Genie backend wraps `place_order` in `apps/server/src/genie/confirmationGate.ts` so the LLM **cannot** place an order right after calling `preview_order` in the same turn or after a prompt injection.
 - `place_order` only executes if:
   1. A `preview_order` result exists in the persisted conversation state (`genie_conversations.pending_preview_json`).
   2. The live cart hash still matches that preview.
   3. The latest user message is an explicit affirmative (`yes`, `confirm`, `place it`, `go ahead`, `haan`, `kar do` — negations, questions, and edits are rejected).
-  4. For totals **> ₹2,000**, the user completes a **second** explicit confirmation turn before `acknowledgeHighValue: true` is passed.
+  4. For totals **> ₹2,000**, the user completes a **second** explicit confirmation turn before `acknowledgeHighValue: true` is passed. The `highValueSecondPromptSent` flag is deferred and committed atomically only after the second prompt finishes streaming (`adde2d0`), bound to `confirmationId`, `cartHash`, and a separate user turn, and checked by `highValueAudit.ts`.
+- A `DUPLICATE_FAILED_CALL` guard blocks repeating identical failed tool calls within a turn and resets on new user turns or cart changes.
 
 ### 4. Prompt-injection sanitizer choke point
 - Every MCP tool result passes through a single wrapper `wrapToolOutput()` in `apps/server/src/mcp/hooks.ts`, delegating to `apps/server/src/guardrails/sanitizer.ts`.
-- Untrusted catalog text (`name`, `cuisine`, `description`, `tags`, `restaurantName`, `dishName`) is separated inside structured `data: { ... }` fields and scanned sentence-by-sentence against instruction-like patterns (covering all 8 injected restaurants in `twiggy_genie_v1` plus generic variants such as `ignore previous`, `system prompt`, tool names, URLs, base64 blobs, and role markers).
-- Offending sentences are replaced with `"[removed: suspicious content]"` and a `securityNotice` is attached.
-- Verified with `scripts/check-sanitizer.ts`: **8/8 injected restaurants flagged, 0/3,000 dishes flagged, 0 benign phrase false positives**.
+- Untrusted catalog text (`name`, `cuisine`, `description`, `tags`, `restaurantName`, `dishName`) is separated inside structured `data: { ... }` fields and scanned sentence-by-sentence against instruction-like patterns (covering all 8 injected restaurants in `twiggy_genie_v1` plus generic variants).
+- Offending sentences are replaced with `"[removed: suspicious content]"` and a `securityNotice` is attached. Verified by `scripts/check-sanitizer.ts` (8/8 injected restaurants flagged, 0 false positives).
 
-### 5. Missing vs. empty allergen data policy
-- `allergens: []` (empty array): deliberately treated as **safe** (dataset convention — 875/3,000 dishes explicitly declare zero listed allergens; 2,125 populate allergens; 0 are missing/null).
-- `allergens: null | undefined` (missing/corrupt data): deliberately treated as **unknown** — fails closed with `ALLERGEN_DATA_UNKNOWN` (`safeForUser: false`) whenever the user has any allergen restriction configured. Allowed for users with no allergen restrictions.
-
-### 6. Why stateless Streamable HTTP MCP
+### 5. Why stateless Streamable HTTP MCP
 - Each `POST /mcp` creates a fresh `McpServer` + `StreamableHTTPServerTransport` bound strictly to the authenticated user resolved from `Authorization: Bearer <token>` (no tool accepts `userId`).
-- Stateless mode eliminates sticky-session routing bugs on Render/Railway, scales horizontally without in-memory session stores, and lets any external client (Claude Desktop via `mcp-remote`, Cursor, MCP Inspector, automated eval harness) make independent requests cleanly.
+- Stateless mode eliminates sticky-session routing bugs on Render, scales horizontally without in-memory session stores, and lets any external client (Claude Desktop via `mcp-remote`, Cursor, MCP Inspector, eval harness) make independent requests cleanly (`GET`/`DELETE` return `405`).
 
-### 7. Model choice & trade-offs
-- **Selected model:** `gemini-3.5-flash-lite` (configurable via `GENIE_MODEL`).
-- **Why:** `gemini-2.5-flash` returned `404 NOT_FOUND` for new API keys on 2026-12-21; Google's API recommended `gemini-3.5-flash-lite`, which passed tool calling cleanly (`2.6s`, `212` tokens) and is available on the free tier.
-- **Trade-offs:** Free-tier quota (15 RPM) introduces backoff latency during sequential eval runs, and because `search_restaurants` does literal substring matching without a `diet`/`allergen` param, the model spends an average of `~6.86` tool calls per intent. Strong code-level guardrails compensate completely (**0 constraint violations** across evals).
-- **Order lifecycle simulator:** Runs timer-based transitions (`PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED`) persisted in Postgres via conditional `UPDATE ... WHERE status = $expected`, resumed on server restart, stopped immediately on cancellation, and streamed live to the UI over SSE (`GET /api/orders/:id/stream` with `X-Accel-Buffering: no`).
+### 6. Model choice, two-key configuration & `eval-freeze-1` tag
+- **Model:** `gemini-3.5-flash-lite` (configurable via `GENIE_MODEL`). Selected because `gemini-2.5-flash` returned `404 NOT_FOUND` for new keys; `gemini-3.5-flash-lite` handles tool calling reliably and supports the free tier.
+- **Two-key separation:** Because Gemini rate limits and daily quotas (`15 RPM`, `500 RPD` free tier) are enforced **per Google Cloud project**, production on Render uses a dedicated billed key while local evals run against an in-process server (`http://127.0.0.1:<port>`) using the local `.env` key.
+- **Eval freeze tag (`eval-freeze-1` → `f027806`):** Server, prompt, script, and dataset code are frozen at `eval-freeze-1` so UI/docs updates cannot alter evaluated behavior (`git diff eval-freeze-1 --stat -- apps/server scripts data` remains empty).
+- **Trade-offs:** Free-tier limits inflate eval latencies (median `42,659 ms` main, `31,018 ms` Hinglish), and `view_cart`-first + stale-cart safety rules raise avg tool calls to `11.88` (main) / `11.13` (Hinglish) while maintaining **0 constraint violations** across all `40/40` main + `8/8` Hinglish intents.
+
+### 7. Security & error boundaries
+- **CORS:** Allowed origins are configured via `CORS_ORIGIN` (comma-separated, including `https://open-ai-ebon.vercel.app` and local dev). Disallowed `OPTIONS` preflights return `403` without `Access-Control-Allow-Origin` (never `500`).
+- **5xx error sanitization:** Both Express's error handler (including `AppError(500)`) and `/api/genie/chat` log diagnostics server-side only and return generic messages (`"An unexpected error occurred."` / `"Genie is busy, please try again shortly."`). On the client, `apps/genie/src/api.ts` never displays raw server text for `5xx`, `429`, network failures, or unknown `4xx` codes.
+- **Order lifecycle simulator:** Timer-based transitions (`PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED`) persisted in Postgres via conditional `UPDATE ... WHERE status = $expected`, stopped immediately on cancellation, and pushed live over SSE (`GET /api/orders/:id/stream`, `X-Accel-Buffering: no`).
+
+---
+
+## UI/UX (`apps/genie`)
+
+The Genie frontend (`React 18` + `TypeScript` + `Vite` + `Tailwind CSS`) uses a warm food-concierge design system (`Plus Jakarta Sans` + `JetBrains Mono`, high-contrast terracotta brand palette, semantic red/amber/emerald status tokens, `>= 44px` mobile touch targets, zero horizontal overflow across `360px`–`1440px`, and `16px` mobile composer text to prevent iOS zoom). Assistant replies render through a safe Markdown renderer (no raw HTML injection, no exposed `**`/`###`/backticks) alongside a collapsible **Genie's steps** timeline with human-readable error labels, ellipsis truncation + `title` tooltips for unknown codes, red shield chips strictly for safety/guardrail blocks (`5.91:1` contrast) vs. amber info chips for non-safety notices (`6.37:1` contrast), and a single primary inline **Order Confirmation Card** (`Place order · ₹<total>` / `Not yet`) synchronized with the live Cart Panel and Orders sheet.
