@@ -63,15 +63,29 @@ export function createServerContext(deps: AppDependencies = {}): ServerContext {
     .filter(Boolean);
 
   const app = express();
+  const isOriginAllowed = (origin: string): boolean =>
+    allowedOrigins.includes('*') || allowedOrigins.includes(origin);
+
+  app.use((req, res, next) => {
+    const origin = req.headers.origin;
+    if (origin && !isOriginAllowed(origin) && req.method === 'OPTIONS') {
+      res.status(403).json({
+        error: 'cors_not_allowed',
+        message: 'Origin not allowed.',
+      });
+      return;
+    }
+    next();
+  });
   app.use(
     cors({
       origin: (origin, callback) => {
         // Allow server-to-server / curl / MCP Inspector requests with no Origin header
         if (!origin) return callback(null, true);
-        if (allowedOrigins.includes('*') || allowedOrigins.includes(origin)) {
+        if (isOriginAllowed(origin)) {
           return callback(null, true);
         }
-        return callback(new Error(`Origin ${origin} not allowed by CORS`));
+        return callback(null, false);
       },
       credentials: true,
       exposedHeaders: ['WWW-Authenticate', 'Mcp-Session-Id'],
@@ -134,7 +148,7 @@ export function createServerContext(deps: AppDependencies = {}): ServerContext {
   });
 
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
-    if (isAppError(err)) {
+    if (isAppError(err) && err.statusCode < 500) {
       res.status(err.statusCode).json({
         error: err.code,
         message: err.message,
