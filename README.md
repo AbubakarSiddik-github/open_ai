@@ -40,9 +40,9 @@ scripts/    eval.ts, verify-live.ts, live-traps.ts, mcp-smoke.ts, check-sanitize
 
 ## Quick Start for Judges
 
-### 1. Get an Isolated Test Token (per diet)
+### 1. Get an Isolated Test Token (or Sign Up via UI)
 
-Create a fresh throwaway user and receive a Bearer token usable on both REST endpoints and `/mcp`:
+Judges can create an account directly in the 2-step Sign up flow at https://open-ai-ebon.vercel.app (pick diet, allergens, city, and budget — no pre-seeded shared password needed), **or** mint an isolated Bearer token usable on both REST endpoints and `/mcp`:
 
 ```bash
 # Veg + peanut allergy
@@ -303,6 +303,27 @@ See [docs/live-verification.md](docs/live-verification.md) for the live trap sui
 - **Intent #5 history (`adde2d0`):** During evaluation of Intent #5 (a > ₹2,000 order), we discovered a high-value confirmation gate bug where an interrupted turn could leave the `highValueSecondPromptSent` flag set before the second-confirmation prompt was actually delivered. Commit `adde2d0` fixed this by deferring and atomically committing the flag only on completed prompt delivery, binding it to the confirmation ID, cart hash, and separate user message, and adding a DB-based audit check (`highValueAudit.ts`).
 - **Allergen data policy:** `allergens: []` is deliberately treated as verified safe (875/3,000 dataset convention); `allergens: null | undefined` fails closed with `ALLERGEN_DATA_UNKNOWN` whenever a user has allergen restrictions configured.
 - **Clean-clone `npm test` note:** `npm install`, `npm run build:server`, and `npm run build:genie` succeed with zero secrets. In `npm test`, **33/34** tests run purely in-memory; `apps/server/tests/phase1-commerce.test.ts` (`withServer()`) does not pass `genieRepo: new InMemoryGenieRepository()`, so `POST /api/cart/items` (`clearPendingPreviewsForUser`) expects `DATABASE_URL` to be set (passing **34/34** with `DATABASE_URL` configured). Not patched post-`eval-freeze-1` to preserve the frozen server tree.
+
+---
+
+## Feature Status
+
+- [x] **Phase 0 — Data & Eval Contract:** `twiggy_genie_v1` dataset loaded into Supabase Postgres (120 restaurants, 3,000 dishes), `POST /api/eval/token` creates isolated users for all 4 diets.
+- [x] **Phase 1 — Auth, Profile & Commerce REST API:** Signup/login/logout, profile `GET`/`PATCH`, per-user isolation, restaurant search/menu filters + unified Haversine ETA, cart CRUD, closed-restaurant blocking, confirmation flow, order simulator + SSE.
+- [x] **Phase 2 — Remote MCP Server (`/mcp`):** Stateless Streamable HTTP, Bearer auth (`401` + `WWW-Authenticate`), exact 8 typed tools with annotations, structured error codes, `scripts/mcp-smoke.ts`.
+- [x] **Phase 3 — Code-Level Guardrails:** Allergen conflicts (+ synonyms & `"nuts"` expansion), strict diet hierarchy, closed restaurants, whole-cart `preview_order` re-validation, ₹2,000 `HIGH_VALUE_NOT_CONFIRMED` gate, `wrapToolOutput()` prompt-injection sanitizer (8/8 flagged, 0 FP), `guardrail_events` audit table.
+- [x] **Phase 4 — Genie Streaming Web Agent:** React + Vite + Tailwind UI (`apps/genie`), `POST /api/genie/chat` SSE, `gemini-3.5-flash-lite`, code-level `place_order` confirmation gate, `DUPLICATE_FAILED_CALL` guard, collapsible **Genie's steps** timeline, single inline confirmation card, live cart & order tracking.
+- [x] **Phase 5 — Evals & Freeze:** Frozen server tag `eval-freeze-1` (`f027806`) — **`40/40 (100.0%)`** main intents, **`8/8 (100.0%)`** Hinglish intents, **`0`** constraint violations, **`1/1`** injection resistance.
+- [x] **Phase 6 — Production Deployment & Verification:** Render + Vercel live, `verify:live` green, `12/12` live traps passed, CORS `204`/`403` verified, public source maps blocked (`403`), zero secrets in repo or history.
+- [x] **Bonus — Hinglish & Voice:** Language-matching replies (English / Hinglish / Hindi), Web Speech API voice in (`en-IN` / `hi-IN`), `speechSynthesis` voice out, misheard-transcript confirmation safety tests.
+
+---
+
+## AI Usage Log
+
+- **Runtime agent model:** `gemini-3.5-flash-lite` via Vercel AI SDK (`@ai-sdk/google` + `@ai-sdk/mcp`) powering Genie and the end-to-end eval harness.
+- **Development assistance:** AI coding assistants were used to help draft boilerplate, refactor UI components, write unit/integration test cases, run automated Playwright smoke/visual audits, and polish documentation.
+- **Human ownership & verification:** All architecture decisions, guardrail policies, schema contracts, `eval-freeze-1` code freezes, live Render/Vercel deployments, secret hygiene checks, and final review of every diff and evaluation trace were directed and verified directly.
 
 ---
 

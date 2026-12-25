@@ -22,6 +22,27 @@ flowchart LR
 
 ---
 
+## Data Model (Supabase Postgres)
+
+Defined in [apps/server/src/db/schema.sql](apps/server/src/db/schema.sql) (12 tables, migrated via `npm run db:migrate`, seeded via `npm run db:seed`):
+
+| Table | Key Columns & Constraints | Purpose |
+| --- | --- | --- |
+| `users` | `id` (UUID PK), `email` (unique), `password_hash`, `diet` CHECK (`veg`/`jain`/`eggetarian`/`nonveg`), `allergens` (`TEXT[]`), `default_budget`, `is_eval_user` | Web accounts and isolated eval users (`POST /api/eval/token`). |
+| `auth_tokens` | `id`, `user_id` (FK), `token_hash` (unique SHA-256), `label`, `expires_at`, `revoked_at` | Opaque Bearer tokens (raw value returned once; only SHA-256 hash persisted). |
+| `restaurants` | `id` (`R001`–`R120` PK), `city`, `cuisine`, `lat`/`lng`, `rating`, `is_open`, `price_band` | Seeded catalog; indexed on `(city, is_open)` and `cuisine`. |
+| `dishes` | `id` (`D0001`–`D3000` PK), `restaurant_id` (FK), `veg_type`, `jain_friendly`, `spice_level` (0–5), `allergens` (`TEXT[]`, **GIN index**), `price`, `prep_minutes` | Menu items; GIN index accelerates allergen queries. |
+| `carts` | `id`, `user_id` (unique FK), `restaurant_id` (FK) | One active single-restaurant cart per user. |
+| `cart_items` | `id`, `cart_id` (FK), `dish_id` (FK), `quantity` (1–50), `unit_price`, UNIQUE `(cart_id, dish_id)` | Line items inside the active cart. |
+| `confirmations` | `id` (`conf_*` PK), `user_id`, `cart_id`, `cart_hash` (SHA-256), bill totals, `eta_minutes`, `requires_high_value_confirm`, `expires_at`, `used_at` | Single-use, expiring (10m) preview records row-locked with `SELECT ... FOR UPDATE` at `place_order`. |
+| `orders` | `id` (`ORD-*` PK), `user_id`, `restaurant_id`, `confirmation_id` (unique FK), `status` CHECK, `status_history` (`JSONB`), totals, `eta_minutes` | Placed orders with persisted lifecycle transitions. |
+| `order_items` | `id`, `order_id` (FK), `dish_id`, `dish_name`, `quantity`, `unit_price`, `line_total` | Immutable item snapshot at placement time. |
+| `guardrail_events` | `id`, `user_id`, `tool`, `code`, `dish_id`, `restaurant_id`, `message`, `metadata` (`JSONB`) | Per-user safety audit log (exposed via `GET /api/guardrails/events`). |
+| `genie_conversations` | `id` (UUID PK), `user_id` (FK), `title`, `pending_preview_json` (`JSONB`) | Persisted multi-turn chat state & active confirmation-gate preview. |
+| `genie_messages` | `id` (UUID PK), `conversation_id` (FK), `role` (`user`/`assistant`), `content`, `tool_traces_json` (`JSONB`) | Chat history and collapsible tool-call traces. |
+
+---
+
 ## Key Design Decisions
 
 ### 1. Guardrails live in the service & MCP layers — never only in the prompt
